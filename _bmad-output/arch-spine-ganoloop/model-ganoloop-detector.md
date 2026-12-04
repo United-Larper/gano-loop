@@ -187,7 +187,7 @@ model.train(
 - If the demo block is several tiles stitched together into one image, run `predict` with `imgsz` equal to the stitched size (for example 1920 for 3 × 3 tiles). Don't resize it down to 640. The network has no fixed input size, so keeping the pixel scale keeps crowns at the size it was trained on.
 - Or run tile by tile, offset each tile's boxes by its position, and merge.
 - Use the default one-to-many head with NMS (`iou = 0.5` at prediction time [verified, default.yaml comment]). The NMS-free head (`nms=False`) also works and gives at most 300 boxes [verified, docs]. Pick one and use it everywhere.
-- **One class per crown:** NMS runs across classes (`config.NMS_AGNOSTIC`), in `detect()` and in every scoring run. Class-aware NMS let the model keep a healthy box and a weak ganoderma box on the same crown, which the store imported as two palms.
+- **One class per crown:** NMS runs across classes (`config.NMS_AGNOSTIC`), in `detect()` and in every scoring run. Class-aware NMS let the model keep a healthy box and a weak ganoderma box on the same crown, which the store imported as two palms. This picks the higher-scoring class per crown; §9 plans a cost-aware rule to replace it.
 - The output is written as `detections.json`, with class names mapped to the app's labels: `ganoderma_affected_palm` → `ganoderma`, `survey_negative_normal_palm` → `healthy`.
 
 ## 6. How we score it, and what we show
@@ -208,6 +208,7 @@ All scores are on **eval tiles only**, using `model.val(split=...)`, and saved t
 - Missing an infected palm costs far more than one wasted field visit.
 - So choose the threshold on **val** as the highest one that still gives **ganoderma recall ≥ 0.80**, and accept the lower precision. [ASSUMPTION: 0.80 is our target, not an industry figure.]
 - This is the core argument for the loop: **the field check removes false positives, so we can afford to run the detector for high recall.** Without the loop, the same threshold would just send gangs to too many healthy palms.
+- §9 plans to make this explicit: a per-crown ganoderma threshold chosen on val from the cost of a missed palm.
 
 ## 7. Retraining from field checks (one demonstrated cycle)
 
@@ -226,7 +227,7 @@ flowchart LR
 - Class rule (class indices from `ml/ganoloop.yaml`: 0 = ganoderma, 1 = healthy):
   - field result `infected` → `0`
   - field result `not_infected` → `1`
-  - **palm not checked → its current AI class**, kept only if its confidence is at least `MIN_CONF`.
+  - **palm not checked → its current AI class**, kept only if its confidence is at least `MIN_CONF`. Under §9's rule this changes (§9.5).
 - **Every crown in a tile must have a label.** YOLO treats any crown without a label as background, which would teach the model to ignore real palms.
 
 **2. Simulated field checks in the demo.** The "gang's" answers come from the dataset's own labels for the demo tiles. The pitch has to say so.
@@ -272,7 +273,83 @@ $$d_{ij} = g\sqrt{(c_{x,i}-c_{x,j})^2 + (c_{y,i}-c_{y,j})^2}$$
 
 **Severity is never predicted.** The model outputs only the two classes. Severity comes only from the field check (spine INV-1).
 
-## 9. Open items for M1
+## 9. Planned: a cost-aware ganoderma decision per crown
+
+**Status:** design only, for the ticket that builds it. Until that ticket lands, the live rule is §5.3's: one class per crown, the higher score wins.
+
+### 9.1 Why
+
+- The live rule compares a crown's two scores with each other and keeps the higher one. That quietly treats a missed infected palm and a wasted field visit as equally bad.
+- They aren't. A missed palm keeps spreading the fungus and loses its yield; a wasted visit costs a gang a few minutes. The loop's whole argument (§6) is to run the detector for recall and let the field check remove false alarms.
+- So the decision for each crown should come from **that crown's own ganoderma score**, measured against a bar set by the cost ratio. No class is hard-coded to win. The same weights and the same image always give the same answer.
+
+### 9.2 The rule
+
+For each crown, take both class scores, $s_g$ (ganoderma) and $s_h$ (healthy), and:
+
+1. **Is there a crown?** Yes if $\max(s_g, s_h) \ge$ `MIN_CONF`. `MIN_CONF` now gates crown presence only, not the class.
+2. **Which class?** Ganoderma if $s_g \ge T$, otherwise healthy. $T$ belongs to the model version (§9.3).
+3. **`conf`** on the detection is the chosen class's score: $s_g$ for ganoderma, $s_h$ for healthy.
+
+On the eval crown from §6 (healthy 0.745, ganoderma 0.259): with $T = 0.2$ it becomes suspected, so the field check decides; with $T = 0.3$ it stays healthy.
+
+**Scores are not probabilities.** $s_g$ and $s_h$ come from two independent sigmoids (§3.1). They don't sum to 1 and aren't calibrated. So $T$ isn't derived from a formula; it is picked by measuring cost on val (§9.3).
+- For calibrated probabilities the textbook threshold would be $T = \frac{c_{FP}}{c_{FP}+c_{FN}} = \frac{1}{1+r}$. Use it only as a sanity check on the picked value.
+
+### 9.3 Choosing T: per version, on val, by cost
+
+Write $r = c_{FN}/c_{FP}$: how many wasted field visits one missed infected palm is worth.
+
+1. Run the shared post-processing (§9.4) over the **val** tiles and match crowns to ground truth the way §6 does: IoU ≥ 0.5, one ground-truth crown per prediction.
+2. For each $T$ on a grid from 0.05 to 0.60 in steps of 0.01, count $FN(T)$ (missed ganoderma) and $FP(T)$ (healthy crowns called ganoderma), and compute $\mathrm{cost}(T) = r \cdot FN(T) + FP(T)$.
+3. **Pick $T$:** take every grid value whose cost is within 5% of the minimum, and use the **median** of that set. This guards against the cliff the old MIN_CONF rule fell off (it picked 0.819 and eval recall dropped to 0.43). [ASSUMPTION: 5% and the median are enough with about 62 val palms; check the cost curve before trusting it.]
+4. Report val recall at $T$ alongside, against the 0.80 target, the same way `min_conf_note` works today.
+5. Write `t_ganoderma`, `cost_ratio`, `decision_rule` and a summary of the val cost curve into the version's `metrics.json`.
+
+**$T$ is refit for every version.** v0 hedges, with weak second ganoderma boxes, while v1 commits, so their scores sit in different places. `detect()` reads the active version's `t_ganoderma` from its `metrics.json`, never from `config.py`. $r$ is a tunable in `config.py`; $T$ is a fitted value that lives with the weights (spine AD-7). `ml/rescore.py` fits $T$ for v0 and v1 without retraining.
+
+**The value of $r$ is unsourced.** The research doc has industry losses (about RM1.5bn a year, and 20–60% FFB loss at 14% infection) but no cost per missed palm or per field visit. [ASSUMPTION: $r = 10$ as a placeholder.] Report $T$, eval recall, eval precision and false alarms per 51 palms for $r \in \{2, 5, 10, 20\}$, so the slide can show the trade-off whatever $r$ M4 sources.
+
+### 9.4 One post-processing path for `detect()` and `score()`
+
+`detect()` and the scorer drifted apart twice on 5 Dec: the 672 px padding and class-aware NMS (§6). This rule must not become the third time.
+
+- **One function**, `crowns(result, t_ganoderma) -> list[Crown]` (`Crown` holds box, $s_g$, $s_h$, class and conf). Both `detect()` and `score()` call it. Neither re-implements any part of the decision.
+- **Getting both scores per crown:** run `predict()` with class-aware NMS (`agnostic_nms=False`) and a low score floor (`conf=0.01`), so each crown keeps its box from each class. Then group boxes across classes with IoU ≥ `NMS_IOU` into one crown:
+  - $s_g$ = the best ganoderma score in the group (0 if there is none), and $s_h$ likewise.
+  - The crown's box is the box of its highest-scoring member.
+  - [ASSUMPTION: YOLO26's one-to-one head returns both class boxes for one crown. Observed: v0 gave healthy 0.745 and ganoderma 0.259 on one crown of eval tile `P6G_T000073`. Confirm on a few tiles first.]
+- **The scorer stops using `val()` for recall and precision.** It runs `crowns()` over the eval tiles at 640 px and matches to ground truth itself. AP50 and mAP50 can stay on `val()`: they sweep every threshold, so $T$ doesn't affect them. Label them as such.
+- **`MIN_CONF` is applied once, inside `crowns()`.** `store.import_survey` currently re-checks `conf >= MIN_CONF` before marking a palm suspected ([store.py](../../backend/store.py)). That check must go: it would quietly turn ganoderma crowns with $s_g < $ `MIN_CONF` back into healthy palms. The store trusts `cls`.
+
+### 9.5 Effects on the loop
+
+| Loop step | What changes | What to watch |
+|---|---|---|
+| Census and work orders (G-08, G-12) | More palms are suspected as $r$ rises, so there are more field visits. Rank suspected palms by $s_g$ for visit order | Show the visit load next to recall: for example, "3 more infected palms found for 8 more visits" |
+| Neighbour risk (AD-10) | More suspected palms seed more at-risk neighbours | The at-risk count grows faster than the suspected count. Check that the action plan stays readable |
+| Field check (G-11) | Unchanged: the gang's verdict overrides the AI | None |
+| Label export (§7.1, G-18) | Unchecked low-score "ganoderma" crowns would go into training as ganoderma: label noise | **Export a tile only when every ganoderma crown in it has been field-checked.** Healthy crowns nobody checked keep "healthy". Skip other tiles this cycle |
+| Retrain and swap (G-19, G-20) | The new version gets its own $T$, fitted on val at scoring time | None: `metrics.json` carries it |
+| Re-survey and trend (AD-12, G-17) | A palm can flip status because $T$ changed between versions, not because the disease changed | The trend view names each survey's model version and $T$ |
+
+### 9.6 Fallback and rollout
+
+- **`config.DECISION_RULE = "argmax" | "cost"`.** `argmax` is today's rule, NMS across classes. `cost` is this design. Both run through `crowns()`, so switching back is one value and nothing else changes.
+- Keep `argmax` live until the cost rule's eval numbers for v0 and v1 are in `metrics.json` and the demo loop has run once on them. [ASSUMPTION: this lands after the Friday 21:00 merge, so demo day must be able to fall back.]
+- **Tests:**
+  - `crowns()` on synthetic boxes: two classes on one crown, one class only, two separate crowns, and a box under the floor.
+  - Picking $T$ on a synthetic cost curve with a plateau.
+  - The store keeps a ganoderma crown whose $s_g$ is below `MIN_CONF` as suspected.
+  - `detect()` and `score()` produce the same classes on one tile.
+
+### 9.7 Open questions
+
+- **The value of $r$.** Who: M4, from sourced estates or extension figures. Until then the placeholder, with the sensitivity table.
+- **Showing both scores to the gang** (for example "ganoderma 0.26 / healthy 0.75" on the work order). Leaning: defer. It would add a field to `contracts.Detection` and `types.ts` (AD-3), and `conf` already carries the score that decided the class.
+- **Calibration** (temperature scaling on val) would make the scores probabilities and $T \approx 1/(1+r)$ meaningful. Leaning: not this weekend. The cost sweep doesn't need it.
+
+## 10. Open items for M1
 
 - [ ] Confirm `yolo26n.pt` loads in the installed ultralytics. If not, switch to `yolo11n.pt`. In that case the box loss is CIoU plus DFL instead of CIoU plus L1, and section 4.2's L1 term becomes DFL.
 - [ ] Read `loss.py` in the installed version to confirm the classification loss (BCE) and the TAL `topk`, `alpha` and `beta`. Note the values in `metrics.json`.
