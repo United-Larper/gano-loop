@@ -8,6 +8,8 @@ from backend.contracts import NewWorkOrder, Palm, WorkOrder
 
 app = FastAPI(title="GanoLoop")
 
+_WGS84 = {"epsg:4326", "ogc:crs84", "wgs84", "wgs 84"}
+
 
 @app.get("/api/blocks/{block_id}/palms")
 def get_palms(block_id: str) -> list[Palm]:
@@ -15,6 +17,43 @@ def get_palms(block_id: str) -> list[Palm]:
     if palms is None:
         raise HTTPException(404, f"block {block_id} not found")
     return palms
+
+
+@app.get("/api/blocks/{block_id}/palms.geojson")
+def get_palms_geojson(block_id: str) -> dict:
+    """A standard GeoJSON palm layer, WGS84 lon/lat (spine AD-13).
+
+    A null crs is exported as-is (RFC 7946's default); any other crs that is
+    not WGS84 is converted with pyproj, imported only here so the app runs
+    without it until a block with a real coordinate system is exported.
+    """
+    block = store.get_block(block_id)
+    if block is None:
+        raise HTTPException(404, f"block {block_id} not found")
+    if block.geotransform is None:
+        # Never fake one: the public dataset is anonymised (AD-13).
+        raise HTTPException(409, "block has no geotransform (public dataset is anonymised)")
+
+    gt = block.geotransform
+    to_wgs84 = None
+    if block.crs is not None and block.crs.strip().lower() not in _WGS84:
+        from pyproj import Transformer
+
+        to_wgs84 = Transformer.from_crs(block.crs, "EPSG:4326", always_xy=True).transform
+
+    features = []
+    for p in store.list_palms(block_id):
+        x = gt[0] + p.cx * gt[1] + p.cy * gt[2]
+        y = gt[3] + p.cx * gt[4] + p.cy * gt[5]
+        lon, lat = to_wgs84(x, y) if to_wgs84 else (x, y)
+        features.append({
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [lon, lat]},
+            "properties": {"id": p.id, "status": p.status, "severity": p.severity,
+                           "ai_class": p.ai_class, "ai_conf": p.ai_conf,
+                           "model_version": p.model_version},
+        })
+    return {"type": "FeatureCollection", "features": features}
 
 
 @app.post("/api/work-orders", status_code=201)

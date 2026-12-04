@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from backend import config
-from backend.contracts import Detections, NewWorkOrder, Palm, WorkOrder
+from backend.contracts import Block, Detections, NewWorkOrder, Palm, WorkOrder
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blocks (
@@ -102,6 +102,21 @@ def _import(conn, dets: Detections) -> int:
         _event(conn, pid, "detected", f"{dets.model_version} {d.cls} {d.conf:.2f} -> {status}")
     _apply_neighbour_rule(conn, b)
     return survey_no
+
+
+def get_block(block_id: str) -> Block | None:
+    """One block's metadata, or None when the block is unknown."""
+    conn = connect()
+    try:
+        r = conn.execute("SELECT * FROM blocks WHERE block_id = ?", (block_id,)).fetchone()
+        if r is None:
+            return None
+        return Block(block_id=r["block_id"], image=r["image"], image_size=json.loads(r["image_size"]),
+                     gsd_m=r["gsd_m"],
+                     geotransform=json.loads(r["geotransform"]) if r["geotransform"] else None,
+                     crs=r["crs"])
+    finally:
+        conn.close()
 
 
 def list_palms(block_id: str) -> list[Palm] | None:
