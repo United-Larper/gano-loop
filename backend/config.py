@@ -21,6 +21,8 @@ RETRAIN_REPEAT = 3  # each field-check tile is listed 3x, to weigh against the 1
 # ("auto" ignores lr0), and explicit loses auto's zero bias warmup and 0.9 momentum, so both are set back here.
 RETRAIN_RECIPE = dict(epochs=12, optimizer="AdamW", lr0=0.001, momentum=0.9, warmup_bias_lr=0.0,
                       imgsz=640, batch=16, flipud=0.5, fliplr=0.5, seed=0, deterministic=True)
+BLOCK_ID_MAX_LEN = 32  # block ids become filenames and URL parts
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # a block photo is a few MB; anything huge is refused, not buffered
 
 for _d in (DATA_DIR, CACHE_DIR, BLOCKS_DIR):
     _d.mkdir(parents=True, exist_ok=True)

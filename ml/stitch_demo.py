@@ -8,6 +8,7 @@ data/blocks/A01.tiles.json, which detect() reads to name each palm's source
 tile. The dataset withholds tile positions, so the arrangement is ours; the
 pitch says the layout is arranged. Offline only: the app never imports this.
 """
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -43,7 +44,11 @@ def main() -> None:
     out = ROOT / "data" / "blocks"
     out.mkdir(parents=True, exist_ok=True)
     canvas.save(out / f"{BLOCK}.jpg", quality=92)
-    (out / f"{BLOCK}.tiles.json").write_text(json.dumps(layout, indent=1) + "\n")
+    # the sha binds the layout to these exact bytes: detect() ignores the layout
+    # when a different image is later saved under the same block id (PR #36 review)
+    (out / f"{BLOCK}.tiles.json").write_text(json.dumps(
+        {"image_sha256": hashlib.sha256((out / f"{BLOCK}.jpg").read_bytes()).hexdigest(),
+         "tiles": layout}, indent=1) + "\n")
     print(f"{out / (BLOCK + '.jpg')} ({TILE_PX * GRID}x{TILE_PX * GRID}) + {BLOCK}.tiles.json")
     print(json.dumps(layout))
 

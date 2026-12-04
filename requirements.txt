@@ -1,6 +1,7 @@
 fastapi==0.165.1
 uvicorn[standard]==0.55.0
 pydantic==2.14.4
+python-multipart==0.0.20  # FastAPI file uploads (POST /api/blocks) need it
 pyproj==3.7.2
 pytest==9.2.0
 httpx2==2.17.1
