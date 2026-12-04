@@ -1,15 +1,13 @@
-import { STATUS_COLOURS } from './status'
+import WorkOrders from './screens/WorkOrders'
 
-// Placeholder shell: M2's views and M3's screens replace this.
+// Demo block until G-14's upload picks one. M2's views and the other M3 screens join here.
+const BLOCK_ID = 'A01'
+
 function App() {
   return (
     <main style={{ fontFamily: 'system-ui', padding: 24 }}>
       <h1>GanoLoop</h1>
-      <ul>
-        {Object.entries(STATUS_COLOURS).map(([status, colour]) => (
-          <li key={status} style={{ color: colour }}>{status}</li>
-        ))}
-      </ul>
+      <WorkOrders blockId={BLOCK_ID} />
     </main>
   )
 }

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from backend import config
-from backend.contracts import Detections, Palm
+from backend.contracts import Detections, NewWorkOrder, Palm, WorkOrder
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blocks (
@@ -24,6 +24,12 @@ CREATE TABLE IF NOT EXISTS palms (
   status TEXT NOT NULL, severity TEXT);
 CREATE TABLE IF NOT EXISTS palm_events (
   palm_id TEXT NOT NULL REFERENCES palms, at TEXT NOT NULL, type TEXT NOT NULL, detail TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS work_orders (
+  id TEXT PRIMARY KEY, block_id TEXT NOT NULL REFERENCES blocks, gang TEXT NOT NULL,
+  status TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS work_order_palms (
+  work_order_id TEXT NOT NULL REFERENCES work_orders, palm_id TEXT NOT NULL REFERENCES palms,
+  PRIMARY KEY (work_order_id, palm_id));
 """
 
 
@@ -118,6 +124,44 @@ def list_palms(block_id: str) -> list[Palm] | None:
                  severity=r["severity"], events=events.get(r["id"], []))
             for r in rows
         ]
+    finally:
+        conn.close()
+
+
+def create_work_order(new: NewWorkOrder) -> WorkOrder:
+    """Send palms to a gang. Adds a work_order event to each palm; statuses don't change."""
+    palm_ids = list(dict.fromkeys(new.palm_ids))
+    conn = connect()
+    try:
+        with conn:
+            marks = ",".join("?" * len(palm_ids))
+            found = {r["id"] for r in conn.execute(
+                f"SELECT id FROM palms WHERE block_id = ? AND id IN ({marks})", (new.block_id, *palm_ids))}
+            missing = [p for p in palm_ids if p not in found]
+            if missing:
+                raise ValueError(f"palms not in block {new.block_id}: {', '.join(missing)}")
+            n = conn.execute("SELECT COUNT(*) FROM work_orders").fetchone()[0] + 1  # orders are never deleted
+            at = _now()
+            wo = WorkOrder(id=f"WO-{n:03d}", block_id=new.block_id, palm_ids=palm_ids, gang=new.gang, created_at=at)
+            conn.execute("INSERT INTO work_orders VALUES (?, ?, ?, ?, ?)", (wo.id, wo.block_id, wo.gang, wo.status, at))
+            for pid in palm_ids:
+                conn.execute("INSERT INTO work_order_palms VALUES (?, ?)", (wo.id, pid))
+                _event(conn, pid, "work_order", f"{wo.id} -> {wo.gang}")
+        return wo
+    finally:
+        conn.close()
+
+
+def get_work_order(wo_id: str) -> WorkOrder | None:
+    conn = connect()
+    try:
+        r = conn.execute("SELECT * FROM work_orders WHERE id = ?", (wo_id,)).fetchone()
+        if r is None:
+            return None
+        palm_ids = [p["palm_id"] for p in conn.execute(
+            "SELECT palm_id FROM work_order_palms WHERE work_order_id = ? ORDER BY rowid", (wo_id,))]
+        return WorkOrder(id=r["id"], block_id=r["block_id"], palm_ids=palm_ids, gang=r["gang"],
+                         status=r["status"], created_at=r["created_at"])
     finally:
         conn.close()
 

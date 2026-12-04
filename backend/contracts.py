@@ -87,6 +87,13 @@ class WorkOrder(_Model):
     created_at: AwareDatetime  # ISO-8601 with an offset; write UTC
 
 
+class NewWorkOrder(_Model):
+    """POST /api/work-orders body: the server assigns id, status and created_at."""
+    block_id: str
+    palm_ids: list[str] = Field(min_length=1)
+    gang: str = Field(min_length=1)
+
+
 class FieldCheck(_Model):
     id: str  # FC-0001
     palm_id: str

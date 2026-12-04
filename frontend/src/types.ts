@@ -75,6 +75,12 @@ export interface WorkOrder {
   created_at: Iso8601
 }
 
+export interface NewWorkOrder {
+  block_id: string
+  palm_ids: string[]
+  gang: string
+}
+
 export interface FieldCheck {
   id: string
   palm_id: string
