@@ -1,14 +1,75 @@
 """One process serves /api and the built frontend (spine AD-1)."""
-from fastapi import FastAPI, HTTPException
+import re
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend import config, store
-from backend.contracts import NewWorkOrder, Palm, WorkOrder
+from backend import config, detect, store
+from backend.contracts import Block, Detections, NewWorkOrder, Palm, WorkOrder
 
 app = FastAPI(title="GanoLoop")
 
 _WGS84 = {"epsg:4326", "ogc:crs84", "wgs84", "wgs 84"}
+_BLOCK_ID = re.compile(r"^[A-Za-z0-9_-]+$")  # block_id becomes a filename: no path parts
+_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
+
+
+def _cached_detections(path: Path) -> Detections | None:
+    """The AD-2 fallback: this image's cached detections, or None when unusable."""
+    cache_file = config.CACHE_DIR / f"{detect.sha256(path)}.json"
+    if not cache_file.exists():
+        return None
+    try:
+        return Detections.model_validate_json(cache_file.read_text())
+    except ValueError:
+        return None  # a corrupt cache is no fallback at all
+
+
+@app.post("/api/blocks", status_code=201)
+def post_block(block_id: str = Form(...), image: UploadFile = File(...)) -> dict:
+    """Upload a block image, run the AI census, import survey 1 (brief steps 1-2, AD-2).
+
+    Detection runs live with the active model. When it fails, the route falls
+    back to the cached detections for these exact bytes -- and only if the
+    cache names this block and the active model (the PR #36 guard). Anything
+    else is an honest 503: the demo never serves a stale survey.
+    """
+    if not _BLOCK_ID.fullmatch(block_id):
+        raise HTTPException(400, f"invalid block_id {block_id!r}: letters, digits, - and _ only")
+    if store.get_block(block_id) is not None:
+        raise HTTPException(409, f"block {block_id} already has a survey; re-survey lands with G-17")
+    suffix = Path(image.filename or "").suffix.lower()
+    path = config.BLOCKS_DIR / f"{block_id}{suffix if suffix in _IMAGE_SUFFIXES else '.jpg'}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(image.file.read())
+
+    try:
+        dets, source = detect.detect(path, config.ACTIVE_MODEL), "live"
+    except Exception as e:  # missing model, broken torch, crash: the cache is the fallback
+        cached = _cached_detections(path)
+        if cached is None:
+            raise HTTPException(503, f"detection failed ({type(e).__name__}: {e}) and no "
+                                     f"detections are cached for this image")
+        if cached.block_id != block_id or cached.model_version != config.ACTIVE_MODEL:
+            raise HTTPException(503, f"detection failed ({type(e).__name__}: {e}) and the cached "
+                                     f"detections are for block {cached.block_id} / model "
+                                     f"{cached.model_version}, not {block_id} / {config.ACTIVE_MODEL}")
+        dets, source = cached, "cache"
+    try:
+        survey_no = store.import_survey(dets)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    return {"block": store.get_block(block_id), "survey_no": survey_no, "source": source}
+
+
+@app.get("/api/blocks/{block_id}")
+def get_block(block_id: str) -> Block:
+    block = store.get_block(block_id)
+    if block is None:
+        raise HTTPException(404, f"block {block_id} not found")
+    return block
 
 
 @app.get("/api/blocks/{block_id}/palms")
