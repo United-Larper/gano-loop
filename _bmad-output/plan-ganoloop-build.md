@@ -42,17 +42,20 @@ The spine owner commits these to `contracts/` with one fixture file (`contracts/
   "image_size": [1920, 1920],
   "gsd_m": 0.0408,
   "model_version": "v0",
+  "geotransform": null,
+  "crs": null,
   "detections": [
     { "det_id": "d0001", "bbox": [x1, y1, x2, y2], "cx": 512.0, "cy": 300.5,
-      "class": "ganoderma", "conf": 0.81 }
+      "class": "ganoderma", "conf": 0.81,
+      "tile_id": "A01_r0c0", "tile_xy": [0, 0] }
   ]
 }
 ```
-`class` is `healthy` or `ganoderma`. Coordinates are image pixels.
+`class` is `healthy` or `ganoderma`. Coordinates are image pixels. `tile_id` is the source tile and `tile_xy` its top-left corner in block pixels, so the label export can write one file per tile. `geotransform` and `crs` are null unless the image is a real GeoTIFF (spine AD-13).
 
 **Palm**: one per detected crown, kept across cycles.
 ```
-palm: id, block_id, cx, cy, bbox,
+palm: id, block_id, cx, cy, bbox, tile_id, tile_xy,
       ai_class, ai_conf, model_version,
       status: healthy | suspected | at_risk | confirmed | cleared,
       severity: null | mild | moderate | severe,      (from the field check only, never the AI)
