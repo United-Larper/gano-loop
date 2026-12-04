@@ -96,3 +96,40 @@ def test_unknown_block_404():
     r = TestClient(app).get("/api/blocks/ZZZ/palms")
     assert r.status_code == 404
     assert r.json() == {"detail": "block ZZZ not found"}
+
+
+def _send(client, palm_ids, gang="Gang A (Mandor Ali)", block_id="A01"):
+    return client.post("/api/work-orders", json={"block_id": block_id, "palm_ids": palm_ids, "gang": gang})
+
+
+def test_work_order_created_and_fetched():
+    store.import_survey(_fixture())
+    c = TestClient(app)
+    r = _send(c, ["A01-P0009", "A01-P0008", "A01-P0009"])
+    assert r.status_code == 201
+    wo = r.json()
+    assert (wo["id"], wo["palm_ids"], wo["status"]) == ("WO-001", ["A01-P0009", "A01-P0008"], "open")
+    assert c.get("/api/work-orders/WO-001").json() == wo
+    assert _send(c, ["A01-P0010"], gang="Gang B").json()["id"] == "WO-002"
+
+
+def test_work_order_adds_event_and_keeps_status():
+    store.import_survey(_fixture())
+    before = _statuses("A01")
+    _send(TestClient(app), ["A01-P0009"])
+    assert _statuses("A01") == before
+    p9 = next(p for p in store.list_palms("A01") if p.id == "A01-P0009")
+    assert (p9.events[-1].type, p9.events[-1].detail) == ("work_order", "WO-001 -> Gang A (Mandor Ali)")
+
+
+@pytest.mark.parametrize("palm_ids,block_id,code", [
+    (["A01-P0099"], "A01", 400),  # unknown palm
+    (["A01-P0001"], "B02", 400),  # palm from another block
+    ([], "A01", 422),  # nothing picked
+])
+def test_work_order_rejected_writes_nothing(palm_ids, block_id, code):
+    store.import_survey(_fixture())
+    c = TestClient(app)
+    r = _send(c, palm_ids, block_id=block_id)
+    assert r.status_code == code
+    assert c.get("/api/work-orders/WO-001").status_code == 404
