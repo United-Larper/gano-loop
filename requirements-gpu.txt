@@ -1,0 +1,9 @@
+# CUDA torch for the demo laptop (RTX 4050). requirements.txt alone installs PyPI's CPU torch on Windows,
+# and on a CPU the live retrain runs far past its 5-min bound. Install in two steps, then check CUDA:
+#   uv pip install -r requirements.txt
+#   uv pip install -r requirements-gpu.txt     # PyTorch's own index only: it carries torch's dependencies too
+#   python -c "import torch; assert torch.cuda.is_available()"
+# CPU-only machines skip this file: detect() and the tests run fine on CPU.
+--index-url https://download.pytorch.org/whl/cu130
+torch==2.14.1+cu130
+torchvision==0.29.1+cu130

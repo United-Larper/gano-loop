@@ -2,20 +2,20 @@
  "version": "v1",
  "weights": "models/v1/weights.pt",
  "metrics": {
-  "ganoderma_recall": 0.9804,
-  "ganoderma_precision": 0.9259,
-  "ganoderma_ap50": 0.9832,
-  "map50": 0.9401
+  "ganoderma_recall": 0.9608,
+  "ganoderma_precision": 0.9423,
+  "ganoderma_ap50": 0.9655,
+  "map50": 0.9311
  },
  "created_at": "2026-12-04T17:02:48Z",
  "scored_on": "eval",
  "n_eval_tiles": 109,
- "map50_95": 0.4754,
+ "map50_95": 0.4702,
  "min_conf": 0.25,
  "nms_iou": 0.5,
  "min_conf_rule": "fixed at 0.25 before training; checked on val (ganoderma recall >= 0.8, IoU 0.5); never tuned on eval",
  "min_conf_note": null,
- "val_ganoderma_recall_at_min_conf": 0.9032,
+ "val_ganoderma_recall_at_min_conf": 0.871,
  "from_version": "v0",
  "label_tiles": [
   "P6G_T000062",
@@ -47,5 +47,7 @@
   "deterministic": true
  },
  "ultralytics": "8.4.226",
- "torch": "2.14.1+cu130"
+ "torch": "2.14.1+cu130",
+ "nms_agnostic": true,
+ "rescore_note": "re-scored 2026-12-05: NMS now runs across classes (config.NMS_AGNOSTIC) in detect() and every val(), so a crown gets one class; before, the model could keep a healthy and a ganoderma box on one crown. GPU, torch 2.14.1+cu130, ultralytics 8.4.226"
 }

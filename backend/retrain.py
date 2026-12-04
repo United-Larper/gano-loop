@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from backend import config
-from backend.config import MIN_CONF, NMS_IOU
+from backend.config import MIN_CONF, NMS_AGNOSTIC, NMS_IOU
 from backend.contracts import ModelVersion
 
 ROOT = config.ROOT
@@ -139,7 +139,7 @@ def score(weights: Path, version: str, out: Path, train_info: dict) -> dict:
     model = YOLO(str(weights))
     # rect=False: val() otherwise letterboxes each 640 tile to 672 (pad 0.5), an input detect() never sees,
     # and v0's borderline ganoderma boxes crossed MIN_CONF only under that padding (eval recall 1.00 vs 0.82)
-    common = dict(data=DATA, imgsz=640, batch=16, iou=NMS_IOU, rect=False,  # v0's imgsz and batch
+    common = dict(data=DATA, imgsz=640, batch=16, iou=NMS_IOU, agnostic_nms=NMS_AGNOSTIC, rect=False,  # v0's imgsz, batch
                   plots=False, project=str(ROOT / "runs"), name=f"{version}_score", exist_ok=True)
 
     val = model.val(split="val", **common).box
@@ -166,6 +166,7 @@ def score(weights: Path, version: str, out: Path, train_info: dict) -> dict:
         "map50_95": round(float(sweep.map), 4),
         "min_conf": MIN_CONF,
         "nms_iou": NMS_IOU,
+        "nms_agnostic": NMS_AGNOSTIC,
         "min_conf_rule": f"fixed at {MIN_CONF} before training; checked on val (ganoderma recall >= {RECALL_TARGET}, IoU 0.5); never tuned on eval",
         "min_conf_note": None if val_recall >= RECALL_TARGET else
             f"val ganoderma recall at MIN_CONF is {val_recall:.3f}, under the {RECALL_TARGET} target",

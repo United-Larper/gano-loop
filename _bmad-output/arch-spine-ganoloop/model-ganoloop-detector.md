@@ -187,13 +187,14 @@ model.train(
 - If the demo block is several tiles stitched together into one image, run `predict` with `imgsz` equal to the stitched size (for example 1920 for 3 × 3 tiles). Don't resize it down to 640. The network has no fixed input size, so keeping the pixel scale keeps crowns at the size it was trained on.
 - Or run tile by tile, offset each tile's boxes by its position, and merge.
 - Use the default one-to-many head with NMS (`iou = 0.5` at prediction time [verified, default.yaml comment]). The NMS-free head (`nms=False`) also works and gives at most 300 boxes [verified, docs]. Pick one and use it everywhere.
+- **One class per crown:** NMS runs across classes (`config.NMS_AGNOSTIC`), in `detect()` and in every scoring run. Class-aware NMS let the model keep a healthy box and a weak ganoderma box on the same crown, which the store imported as two palms.
 - The output is written as `detections.json`, with class names mapped to the app's labels: `ganoderma_affected_palm` → `ganoderma`, `survey_negative_normal_palm` → `healthy`.
 
 ## 6. How we score it, and what we show
 
 All scores are on **eval tiles only**, using `model.val(split=...)`, and saved to `models/<v>/metrics.json`.
 
-**Score the input the app sees.** `score()` in `backend/retrain.py` runs `val()` at 640 px with `rect=False`, `iou=NMS_IOU`, and `conf=MIN_CONF` for recall and precision. Ultralytics' default rect batching letterboxes each 640 tile to 672 px, an input `detect()` never gets. Under that padding v0 scored ganoderma recall 1.00; at 640 px, on the path the app uses, it scores 0.82. When the scorer changes, `python ml/rescore.py <v> "<why>"` re-scores a version from its existing weights and records why in `rescore_note`.
+**Score the input the app sees.** `score()` in `backend/retrain.py` runs `val()` at 640 px with `rect=False`, `iou=NMS_IOU`, NMS across classes (`agnostic_nms`, §5.3), and `conf=MIN_CONF` for recall and precision. Ultralytics' default rect batching letterboxes each 640 tile to 672 px, an input `detect()` never gets. Under that padding v0 scored ganoderma recall 1.00. At 640 px it scores 0.82, and 0.76 with one class per crown: many of v0's ganoderma hits were weak second boxes on crowns it called healthy. When the scorer changes, `python ml/rescore.py <v> "<why>"` re-scores a version from its existing weights and records why in `rescore_note`.
 
 - **A detection counts as correct** (true positive) if its box overlaps an unmatched ground-truth crown of the same class with IoU ≥ 0.5.
 - **Precision and recall for the ganoderma class:**
@@ -241,15 +242,15 @@ flowchart LR
 
 | ganoderma on eval (51 infected palms) | v0 | v1 |
 |---|---|---|
-| Recall | 0.82 (42 of 51) | **0.98 (50 of 51)** |
-| Precision | 0.95 (2 false alarms) | 0.93 (4 false alarms) |
-| AP50 | 0.958 | 0.983 |
-| mAP50 (both classes) | 0.927 | 0.940 |
+| Recall | 0.76 (39 of 51) | **0.96 (49 of 51)** |
+| Precision | 0.95 (2 false alarms) | 0.94 (3 false alarms) |
+| AP50 | 0.754 | 0.966 |
+| mAP50 (both classes) | 0.824 | 0.931 |
 
 - **Do show:**
   - Labels from the field went into training, the model version changed, and the palm's status and map updated.
   - v0 next to v1 on the **eval** tiles, read from `metrics.json`.
-- **The claim that holds:** *"One cycle of 9 field-checked tiles took ganoderma recall on held-out tiles from 0.82 to 0.98: 8 more of 51 infected palms found, for 2 more false alarms."*
+- **The claim that holds:** *"One cycle of 9 field-checked tiles took ganoderma recall on held-out tiles from 0.76 to 0.96: 10 more of 51 infected palms found, for 1 more false alarm."*
   - Say it with its limits:
     - It is one cycle, measured on 51 palms, so one palm moves recall by 0.02.
     - The field answers were simulated from the dataset's own labels (§7.2).
