@@ -1,0 +1,38 @@
+{
+ "version": "v0",
+ "weights": "models/v0/weights.pt",
+ "metrics": {
+  "ganoderma_recall": 1.0,
+  "ganoderma_precision": 0.8947,
+  "ganoderma_ap50": 0.9885,
+  "map50": 0.9541
+ },
+ "created_at": "2026-12-04T15:02:19Z",
+ "scored_on": "eval",
+ "n_eval_tiles": 109,
+ "map50_95": 0.5598,
+ "min_conf": 0.25,
+ "min_conf_rule": "fixed at 0.25 before training; checked on val (ganoderma recall >= 0.8, IoU 0.5); never tuned on eval",
+ "min_conf_note": null,
+ "val_ganoderma_recall_at_min_conf": 0.9516,
+ "base_model": "yolo26n.pt",
+ "base_model_note": null,
+ "optimizer": "AdamW",
+ "epochs_run": 80,
+ "best_epoch": 70,
+ "device": "cuda:0 (NVIDIA GeForce RTX 4050 Laptop GPU)",
+ "wall_time_s": 1166,
+ "recipe": {
+  "imgsz": 640,
+  "epochs": 80,
+  "patience": 20,
+  "batch": 16,
+  "flipud": 0.5,
+  "fliplr": 0.5,
+  "seed": 0,
+  "deterministic": true,
+  "cache": "disk"
+ },
+ "ultralytics": "8.4.226",
+ "torch": "2.14.1+cu130"
+}
