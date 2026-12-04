@@ -8,7 +8,7 @@ surface = "agent"
 [rules.agent]
 persistent_facts = [
   "Project: GanoLoop, built for the ATOX x TAMAPUSC Malaysia AI Hackathon, 5-6 Dec 2026. The build plan sets scope and timeline; on technical points the architecture spine wins.",
-  "Before suggesting work, check the ticket board: _bmad-output/tickets-draft-ganoloop.md (until the tickets move to GitHub Issues). Only claim tickets whose blockers are closed, and keep one in progress per person.",
+  "The ticket board is GitHub Issues in United-Larper/gano-loop: label 'story', claim rules in pinned issue #1. Ticket G-nn is issue #(nn+1). Check it with `gh issue list -R United-Larper/gano-loop --label ready` before suggesting work. Only claim tickets whose blockers are closed, and keep one in progress per person.",
   "On demand: the model, its maths and retraining are in _bmad-output/arch-spine-ganoloop/model-ganoloop-detector.md; the problem and pitch in _bmad-output/brief-ganoderma-loop/brief-ganoderma-loop.md; the evidence and competitor check in _bmad-output/research-ganoderma-closed-loop/research-ganoderma-closed-loop.md.",
   "file:_bmad-output/plan-ganoloop-build.md",
   "file:_bmad-output/arch-spine-ganoloop/arch-spine-ganoloop.md",

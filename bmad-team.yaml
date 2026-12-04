@@ -64,7 +64,7 @@ tools:                               # skills you can run directly, no agent nee
 read_first:   # agents load the first two automatically; skim them yourself once
   - _bmad-output/plan-ganoloop-build.md
   - _bmad-output/arch-spine-ganoloop/arch-spine-ganoloop.md
-  - _bmad-output/tickets-draft-ganoloop.md
+  - https://github.com/United-Larper/gano-loop/issues   # the ticket board; claim rules in pinned issue #1
 
 working_rules:
   - Claim only tickets whose blockers are closed. One in-progress ticket per person.

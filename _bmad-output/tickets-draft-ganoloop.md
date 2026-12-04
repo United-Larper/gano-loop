@@ -11,6 +11,8 @@ target_store: GitHub Issues (once approved)
 
 # GanoLoop build tickets (draft)
 
+> **Published 2026-12-04 to [GitHub Issues](https://github.com/United-Larper/gano-loop/issues). GitHub is now the source of truth, so edit tickets there, not here.** Ticket G-nn is issue #(nn+1), and the claim rules are pinned as issue #1.
+
 26 tickets, listed in build order. **None is assigned.** Each one has the status `ready` and gets claimed by whoever picks it up. The workstream label shows where a ticket belongs, not who must do it.
 
 ## How claiming works
