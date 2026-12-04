@@ -1,14 +1,15 @@
 """Detection behind one function (spine AD-2). Owner: M1, implemented in G-13."""
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 
 from backend import config
 from backend.contracts import Detections
 
-# model doc §5.3: default one-to-many head with NMS, iou 0.5; same settings everywhere
-NMS_IOU = 0.5
+logger = logging.getLogger(__name__)
+
 # the model's class names map to the app's whatever the training data called them
 CLASS_NAMES = {
     "ganoderma": "ganoderma",
@@ -76,9 +77,10 @@ def detect(image_path: Path, model_version: str) -> Detections:
     model = _load(model_version)
     # §5.3: predict at the image's own size, rounded up to the network's stride
     # of 32 -- never downscaled to 640, so crowns keep their trained pixel scale
+    # NMS at config.NMS_IOU: the same value every scoring run uses (§5.3)
     imgsz = -(-max(width, height) // 32) * 32
     result = model.predict(source=str(image_path), imgsz=imgsz, conf=config.MIN_CONF,
-                           iou=NMS_IOU, verbose=False)[0]
+                           iou=config.NMS_IOU, verbose=False)[0]
 
     block_id = image_path.stem
     layout = _layout_for(image_path)
@@ -104,12 +106,16 @@ def detect(image_path: Path, model_version: str) -> Detections:
         "model_version": model_version, "geotransform": None, "crs": None,  # AD-13: never derived
         "detections": detections,
     })
-    config.CACHE_DIR.mkdir(parents=True, exist_ok=True)
     cache_file = config.CACHE_DIR / f"{_sha256(image_path)}.json"
+    tmp = cache_file.with_suffix(".json.tmp")
     try:  # the cache is a fallback (AD-2): never a reason to fail a detection
-        tmp = cache_file.with_suffix(".json.tmp")
+        config.CACHE_DIR.mkdir(parents=True, exist_ok=True)
         tmp.write_text(dets.model_dump_json(by_alias=True))
-        os.replace(tmp, cache_file)  # atomic: no partial file is ever left behind
-    except OSError:
-        pass
+        os.replace(tmp, cache_file)  # atomic: readers never see a partial file
+    except OSError as e:
+        logger.warning("detection cache write failed (%s): demo fallback missing for %s", e, image_path)
+        try:
+            tmp.unlink()
+        except OSError:
+            pass  # nothing to clean up, or the dir is unwritable anyway
     return dets

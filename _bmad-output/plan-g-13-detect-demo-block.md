@@ -65,6 +65,19 @@ Quick lens via subagent, 2026-12-04. Verdict: fix-first → all patches applied,
 | Low | `_models` could serve stale weights if a retrain overwrote a version dir in place. | **Documented** — retrains write a new version dir (G-19), never overwrite; comment in `detect.py`. |
 | Low | `Image.open().size` ignores EXIF orientation while ultralytics applies it; an EXIF-rotated upload (G-14) would report transposed `image_size`. | **Patched** — size read via `ImageOps.exif_transpose`. |
 
+### Round 2 — teammate review on PR #36 (sshananth07, 2026-12-04)
+
+Must-fix accepted and applied; optionals applied too. Verdict pending re-check.
+
+| Finding | Resolution |
+|---|---|
+| **Must fix:** "same NMS settings everywhere" unmet — `score()` ran `model.val()` at ultralytics' default `iou=0.7` while `detect()` uses 0.5, so `models/v0/metrics.json` was measured under different NMS than the app. | **Patched** — `NMS_IOU = 0.5` moved to `backend/config.py`; `detect()` and every `model.val()` in `score()` read `config.NMS_IOU`; `nms_iou` recorded in metrics.json. v0 re-scored on the existing weights (no retrain): recall 1.0 and precision 0.8947 **unchanged**, AP50 0.9885 **unchanged**, mAP50 0.9541 → **0.9581**, mAP50-95 0.5598 → 0.5545, val ganoderma recall at MIN_CONF 0.952 (target 0.80). Re-score ran on CPU (training fields preserved from the original CUDA run; `rescore_note` in metrics.json says so). |
+| Optional: cache `mkdir` outside the `try`; failed write leaves a partial `.tmp`; bare `pass` hides a missing fallback. | **Patched** — mkdir moved into the try, `.tmp` unlinked on failure, `logger.warning` on failure. |
+| Optional: `test_conf_floor_and_tile_grid` passed trivially if v0 found nothing. | **Confirmed and patched** — v0 finds zero detections on the synthetic circles; the test now detects the real demo block (copied to tmp, no layout file) and asserts `len > 0`. |
+| Optional: `TILE = 640` in `stitch_demo.py` restates `config.TILE_PX`. | **Patched** — imports `TILE_PX` from config. |
+| Note for G-14: `_layout_for` matches `A01.tiles.json` by filename — a different image saved as `A01.jpg` would inherit the demo tiles' ids. | **Carried to G-14** — the upload must never reuse a block id for a different image, or the layout must record the image sha and be ignored on mismatch. |
+| Housekeeping: #14 unassigned, still `ready`. | **Done** — assigned to ADAMAMZAR, switched to `in-progress`. |
+
 ## Verification
 
 **Commands:**

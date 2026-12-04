@@ -20,7 +20,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))  # `python -I ml/train_v0.py` doesn't put the repo root on the path
-from backend.config import MIN_CONF  # noqa: E402  the app's threshold: scored at the value the app uses
+from backend.config import MIN_CONF, NMS_IOU  # noqa: E402  the app's thresholds: scored at the values the app uses
 DATA = "ml/ganoloop.yaml"
 OUT = ROOT / "models" / "v0"
 RECALL_TARGET = 0.80
@@ -85,8 +85,8 @@ def score(weights: Path, train_info: dict) -> None:
 
     os.chdir(ROOT)  # ganoloop.yaml's `path: data/yolo` is relative to the repo root
     model = YOLO(str(weights))
-    common = dict(data=DATA, imgsz=RECIPE["imgsz"], batch=RECIPE["batch"], plots=False,
-                  project=str(ROOT / "runs"), name="v0_score", exist_ok=True)
+    common = dict(data=DATA, imgsz=RECIPE["imgsz"], batch=RECIPE["batch"], iou=NMS_IOU,
+                  plots=False, project=str(ROOT / "runs"), name="v0_score", exist_ok=True)
 
     val = model.val(split="val", **common).box
     val_recall = float(np.interp(MIN_CONF, val.px, val.r_curve[ganoderma_row(val)]))
@@ -111,6 +111,7 @@ def score(weights: Path, train_info: dict) -> None:
         "n_eval_tiles": len(list((ROOT / "data" / "yolo" / "images" / "eval").glob("*.png"))),
         "map50_95": round(float(sweep.map), 4),
         "min_conf": MIN_CONF,
+        "nms_iou": NMS_IOU,
         "min_conf_rule": f"fixed at {MIN_CONF} before training; checked on val (ganoderma recall >= {RECALL_TARGET}, IoU 0.5); never tuned on eval",
         "min_conf_note": None if val_recall >= RECALL_TARGET else
             f"val ganoderma recall at MIN_CONF is {val_recall:.3f}, under the {RECALL_TARGET} target",

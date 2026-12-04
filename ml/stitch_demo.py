@@ -9,14 +9,17 @@ tile. The dataset withholds tile positions, so the arrangement is ours; the
 pitch says the layout is arranged. Offline only: the app never imports this.
 """
 import json
+import sys
 from pathlib import Path
 
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))  # `python -I ml/stitch_demo.py` doesn't put the repo root on the path
+from backend.config import TILE_PX  # noqa: E402  the one place 640 lives
+
 BLOCK = "A01"
 GRID = 3  # 9 tiles: sqrt(9); the same shape as the fixture
-TILE = 640
 
 
 def main() -> None:
@@ -28,12 +31,12 @@ def main() -> None:
     if missing:
         raise SystemExit(f"demo tiles missing from {src}: {', '.join(missing)}; run ml/convert_coco.py first")
 
-    canvas = Image.new("RGB", (TILE * GRID, TILE * GRID))
+    canvas = Image.new("RGB", (TILE_PX * GRID, TILE_PX * GRID))
     layout = {}
     # sorted(): the layout is reproducible even if splits.json is ever regenerated
     for i, tile_id in enumerate(sorted(demo)):
         row, col = divmod(i, GRID)
-        x, y = col * TILE, row * TILE
+        x, y = col * TILE_PX, row * TILE_PX
         canvas.paste(Image.open(src / f"{tile_id}.png"), (x, y))
         layout[tile_id] = [x, y]
 
@@ -41,7 +44,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     canvas.save(out / f"{BLOCK}.jpg", quality=92)
     (out / f"{BLOCK}.tiles.json").write_text(json.dumps(layout, indent=1) + "\n")
-    print(f"{out / (BLOCK + '.jpg')} ({TILE * GRID}x{TILE * GRID}) + {BLOCK}.tiles.json")
+    print(f"{out / (BLOCK + '.jpg')} ({TILE_PX * GRID}x{TILE_PX * GRID}) + {BLOCK}.tiles.json")
     print(json.dumps(layout))
 
 

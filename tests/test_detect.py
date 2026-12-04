@@ -1,6 +1,7 @@
 """G-13: detect() behind one function (spine AD-2, model doc §5.3)."""
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -52,9 +53,16 @@ def test_returns_contract_with_cache(tmp_path):
     assert Detections.model_validate_json(cache.read_text()) == dets
 
 
-@pytest.mark.skipif(not V0.exists(), reason="models/v0/weights.pt not present")
+@pytest.mark.skipif(not (V0.exists() and DEMO_BLOCK.exists()),
+                    reason="models/v0/weights.pt or data/blocks/A01.jpg not present")
 def test_conf_floor_and_tile_grid(tmp_path):
-    dets = _detect(tmp_path)
+    # the real demo block, copied so no .tiles.json sits next to it: grid tile
+    # naming, and real detections, so the assertions below actually bite
+    # (v0 finds nothing in the synthetic circles -- checked)
+    img = tmp_path / "A01.jpg"
+    shutil.copy2(DEMO_BLOCK, img)
+    dets = detect.detect(img, "v0")
+    assert len(dets.detections) > 0  # the loop below must actually bite
     for d in dets.detections:
         assert d.conf >= config.MIN_CONF
         assert d.cls in ("healthy", "ganoderma")
