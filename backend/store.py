@@ -1,0 +1,129 @@
+"""Palm store: the only place a palm's status changes (spine AD-4)."""
+import json
+import math
+import sqlite3
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+
+from backend import config
+from backend.contracts import Detections, Palm
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS blocks (
+  block_id TEXT PRIMARY KEY, image TEXT NOT NULL, image_size TEXT NOT NULL,
+  gsd_m REAL NOT NULL, geotransform TEXT, crs TEXT);
+CREATE TABLE IF NOT EXISTS surveys (
+  block_id TEXT NOT NULL REFERENCES blocks, survey_no INTEGER NOT NULL,
+  model_version TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (block_id, survey_no));
+CREATE TABLE IF NOT EXISTS palms (
+  id TEXT PRIMARY KEY, block_id TEXT NOT NULL REFERENCES blocks, seq INTEGER NOT NULL,
+  cx REAL NOT NULL, cy REAL NOT NULL, bbox TEXT NOT NULL, tile_id TEXT NOT NULL, tile_xy TEXT NOT NULL,
+  ai_class TEXT NOT NULL, ai_conf REAL NOT NULL, model_version TEXT NOT NULL,
+  status TEXT NOT NULL, severity TEXT);
+CREATE TABLE IF NOT EXISTS palm_events (
+  palm_id TEXT NOT NULL REFERENCES palms, at TEXT NOT NULL, type TEXT NOT NULL, detail TEXT NOT NULL);
+"""
+
+
+def connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(config.DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA)
+    return conn
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _event(conn, palm_id: str, type_: str, detail: str) -> None:
+    conn.execute("INSERT INTO palm_events VALUES (?, ?, ?, ?)", (palm_id, _now(), type_, detail))
+
+
+def _apply_neighbour_rule(conn, block_id: str) -> None:
+    """AD-10: healthy <-> at_risk by distance to a suspected or confirmed palm. Field truth is never touched."""
+    gsd_m = conn.execute("SELECT gsd_m FROM blocks WHERE block_id = ?", (block_id,)).fetchone()["gsd_m"]
+    palms = conn.execute("SELECT id, cx, cy, status FROM palms WHERE block_id = ?", (block_id,)).fetchall()
+    sources = [p for p in palms if p["status"] in ("suspected", "confirmed")]
+    r_px = config.NEIGHBOUR_RADIUS_M / gsd_m
+    # ponytail: O(n·k) scan, fine for one block of hundreds of palms; add a grid index at tens of thousands
+    for p in palms:
+        if p["status"] not in ("healthy", "at_risk"):
+            continue
+        near = any(math.dist((p["cx"], p["cy"]), (s["cx"], s["cy"])) <= r_px for s in sources)
+        new = "at_risk" if near else "healthy"
+        if new != p["status"]:
+            conn.execute("UPDATE palms SET status = ? WHERE id = ?", (new, p["id"]))
+            r = f"{config.NEIGHBOUR_RADIUS_M:g} m"
+            rule = f"within {r} of an infected palm" if near else f"no infected palm within {r}"
+            _event(conn, p["id"], "flagged", f"{new}: rule: {rule}")
+
+
+def import_survey(dets: Detections) -> int:
+    """Import a block's first survey: one palm per detection. Returns the survey number."""
+    conn = connect()
+    try:
+        with conn:  # one transaction: commits on success, rolls back on any error
+            return _import(conn, dets)
+    finally:
+        conn.close()
+
+
+def _import(conn, dets: Detections) -> int:
+    b = dets.block_id
+    if conn.execute("SELECT 1 FROM palms WHERE block_id = ? LIMIT 1", (b,)).fetchone():
+        raise ValueError(f"block {b} already has palms; re-survey matching lands with G-17")
+    conn.execute(
+        "INSERT OR REPLACE INTO blocks VALUES (?, ?, ?, ?, ?, ?)",
+        (b, dets.image, json.dumps(dets.image_size), dets.gsd_m,
+         json.dumps(dets.geotransform) if dets.geotransform else None, dets.crs),
+    )
+    survey_no = conn.execute(
+        "SELECT COALESCE(MAX(survey_no), 0) + 1 FROM surveys WHERE block_id = ?", (b,)).fetchone()[0]
+    conn.execute("INSERT INTO surveys VALUES (?, ?, ?, ?)", (b, survey_no, dets.model_version, _now()))
+    seq = conn.execute("SELECT COALESCE(MAX(seq), 0) FROM palms WHERE block_id = ?", (b,)).fetchone()[0]
+    for d in dets.detections:
+        seq += 1
+        pid = f"{b}-P{seq:04d}"
+        status = "suspected" if d.cls == "ganoderma" and d.conf >= config.MIN_CONF else "healthy"
+        conn.execute(
+            "INSERT INTO palms VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+            (pid, b, seq, d.cx, d.cy, json.dumps(d.bbox), d.tile_id, json.dumps(d.tile_xy),
+             d.cls, d.conf, dets.model_version, status),
+        )
+        _event(conn, pid, "detected", f"{dets.model_version} {d.cls} {d.conf:.2f} -> {status}")
+    _apply_neighbour_rule(conn, b)
+    return survey_no
+
+
+def list_palms(block_id: str) -> list[Palm] | None:
+    """All palms of a block with their events, or None when the block is unknown."""
+    conn = connect()
+    try:
+        if not conn.execute("SELECT 1 FROM blocks WHERE block_id = ?", (block_id,)).fetchone():
+            return None
+        events: dict[str, list[dict]] = {}
+        for e in conn.execute(
+            "SELECT e.* FROM palm_events e JOIN palms p ON p.id = e.palm_id WHERE p.block_id = ? ORDER BY e.rowid",
+            (block_id,),
+        ):
+            events.setdefault(e["palm_id"], []).append({"at": e["at"], "type": e["type"], "detail": e["detail"]})
+        rows = conn.execute("SELECT * FROM palms WHERE block_id = ? ORDER BY seq", (block_id,)).fetchall()
+        return [
+            Palm(id=r["id"], block_id=r["block_id"], cx=r["cx"], cy=r["cy"], bbox=json.loads(r["bbox"]),
+                 tile_id=r["tile_id"], tile_xy=json.loads(r["tile_xy"]), ai_class=r["ai_class"],
+                 ai_conf=r["ai_conf"], model_version=r["model_version"], status=r["status"],
+                 severity=r["severity"], events=events.get(r["id"], []))
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    dets = Detections.model_validate_json(Path(sys.argv[1]).read_text())
+    survey = import_survey(dets)
+    palms = list_palms(dets.block_id)
+    print(f"{dets.block_id} survey {survey}: {len(palms)} palms", dict(Counter(p.status for p in palms)))
