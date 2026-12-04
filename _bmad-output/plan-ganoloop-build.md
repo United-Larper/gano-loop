@@ -75,6 +75,7 @@ palm: id, block_id, cx, cy, bbox, tile_id, tile_xy,
 | infected, mild or moderate | Hexaconazole trunk injection |
 | infected, severe | Mark for sanitation at replanting |
 | not infected | Clear and keep in the next survey |
+| none yet: `suspected` (AI) or `at_risk` (neighbour rule) | Send for a field check (add to a work order). No treatment until the field result is in |
 
 **Label export for retraining:** every field-checked palm becomes one YOLO label (its bbox, with the class taken from the field result). M3 exports and M1 consumes.
 
