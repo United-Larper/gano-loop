@@ -15,6 +15,11 @@ GSD_M = 0.0408  # the dataset's ground sample distance; every block this weekend
 NEIGHBOUR_RADIUS_M = 9.0  # about one palm spacing; confirm against measured crown spacing
 ACTIVE_MODEL = "v0"  # start-of-demo model; the app switches it after a retrain
 TILE_PX = 640  # dataset tiles are 640 x 640 px
+RETRAIN_REPEAT = 3  # each field-check tile is listed 3x, to weigh against the 1128 train tiles (model doc §7.3)
+# One field-check fine-tune (model doc §7.3), with v0's imgsz, batch, flips and seed. optimizer must be explicit
+# ("auto" ignores lr0), and explicit loses auto's zero bias warmup and 0.9 momentum, so both are set back here.
+RETRAIN_RECIPE = dict(epochs=12, optimizer="AdamW", lr0=0.001, momentum=0.9, warmup_bias_lr=0.0,
+                      imgsz=640, batch=16, flipud=0.5, fliplr=0.5, seed=0, deterministic=True)
 
 for _d in (DATA_DIR, CACHE_DIR, BLOCKS_DIR):
     _d.mkdir(parents=True, exist_ok=True)

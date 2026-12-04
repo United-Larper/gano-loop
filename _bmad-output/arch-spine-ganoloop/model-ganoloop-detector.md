@@ -26,7 +26,7 @@ Every claim carries one of three tags: **[verified]** (read from the source on 4
 | Model | **YOLO26n** (`yolo26n.pt`), pretrained on COCO, fine-tuned on our data | Smallest current Ultralytics model. 38.9 ms per 640 image on CPU (ONNX), 2.4 M parameters, 40.9 mAP50-95 on COCO [verified, YOLO26 docs]. Fast enough for live detection on the demo laptop |
 | Fallback model | **YOLO11n** (`yolo11n.pt`) | Same API and training command. Use it if the installed ultralytics has no YOLO26 weights |
 | Library | `ultralytics` 8.4.x | The latest release we found was 8.4.216 (Nov 2026), from a download-stats site, not PyPI itself. Pin whatever installs |
-| Classes | `0 = survey_negative_normal_palm`, `1 = ganoderma_affected_palm` | The dataset's own two classes [verified, Mendeley page] |
+| Classes | `0 = survey_negative_normal_palm`, `1 = ganoderma_affected_palm` | The dataset's own two classes [verified, Mendeley page]. `ml/convert_coco.py` remaps them to our indices, **0 = ganoderma, 1 = healthy** (`ml/ganoloop.yaml`); every label we write uses ours |
 | Training approach | **Transfer learning**, not training from scratch | 1,128 training tiles is far too few to learn visual features from zero. COCO pretraining already gives edges, textures and shapes |
 
 **In one line for the judges:** a COCO-pretrained YOLO26-nano detector, fine-tuned on 9,400 crowns labelled from field surveys, scored on plantation blocks it never saw. Every field check then becomes a new verified label for the next fine-tune.
@@ -193,6 +193,8 @@ model.train(
 
 All scores are on **eval tiles only**, using `model.val(split=...)`, and saved to `models/<v>/metrics.json`.
 
+**Score the input the app sees.** `score()` in `backend/retrain.py` runs `val()` at 640 px with `rect=False`, `iou=NMS_IOU`, and `conf=MIN_CONF` for recall and precision. Ultralytics' default rect batching letterboxes each 640 tile to 672 px, an input `detect()` never gets. Under that padding v0 scored ganoderma recall 1.00; at 640 px, on the path the app uses, it scores 0.82. When the scorer changes, `python ml/rescore.py <v> "<why>"` re-scores a version from its existing weights and records why in `rescore_note`.
+
 - **A detection counts as correct** (true positive) if its box overlaps an unmatched ground-truth crown of the same class with IoU ≥ 0.5.
 - **Precision and recall for the ganoderma class:**
   $$P = \frac{TP}{TP+FP},\qquad R = \frac{TP}{TP+FN}$$
@@ -220,9 +222,9 @@ flowchart LR
 
 **1. Turning field checks into labels.**
 - For every demo tile with at least one field check, write one YOLO label file. Each line is the class followed by the normalised box centre $(x_c, y_c)$ and size $(w, h)$, each divided by 640.
-- Class rule:
-  - field result `infected` → `1`
-  - field result `not_infected` → `0`
+- Class rule (class indices from `ml/ganoloop.yaml`: 0 = ganoderma, 1 = healthy):
+  - field result `infected` → `0`
+  - field result `not_infected` → `1`
   - **palm not checked → its current AI class**, kept only if its confidence is at least `MIN_CONF`.
 - **Every crown in a tile must have a label.** YOLO treats any crown without a label as background, which would teach the model to ignore real palms.
 
@@ -230,12 +232,33 @@ flowchart LR
 
 **3. The fine-tune.**
 - Start from v0's weights. Train on **the original train set plus the exported tiles**, so the model doesn't forget what it learned. The new tiles can be listed 3× to give them weight.
-- A short run: `epochs = 10–15` and `lr0 = 0.001` (a tenth of the default), so it adjusts the model instead of resetting it. [ASSUMPTION: about 5–10 min on a T4. Too long for live on a CPU, which is why the pre-run v1 exists (spine AD-7).]
+- A short run: `epochs = 10–15` and `lr0 = 0.001` (a tenth of the default), so it adjusts the model instead of resetting it. Measured: 12 epochs plus scoring took **229 s** on the demo laptop's RTX 4050, inside the 5-min live bound. Still too long on a CPU, which is why the pre-run v1 exists (spine AD-7).
+- `optimizer="AdamW"` must be explicit, because `"auto"` ignores `lr0`. Explicit also drops auto's zero bias warmup and 0.9 momentum, so `config.RETRAIN_RECIPE` sets `warmup_bias_lr=0.0` and `momentum=0.9` back. Without them the biases start at lr 0.1.
 
 **4. What to claim, honestly.**
-- **Do show:** labels that came from the field went into training, the model version changed, and the palm's status and map updated. Also show v0 next to v1 on the **eval** tiles, *whatever the numbers are*.
-- **Don't claim:** that one cycle of around 10 tiles measurably improves the model in general. It may not move the eval score. Better results *on the demo tiles* don't count either, because v1 was trained on them.
-- **The claim that holds:** *each cycle adds verified local labels, the exact data public datasets are missing*. Improvement over many cycles is roadmap.
+
+**Measured** (pre-run v1, eval tiles, at `MIN_CONF`, both versions scored the same way, §6):
+
+| ganoderma on eval (51 infected palms) | v0 | v1 |
+|---|---|---|
+| Recall | 0.82 (42 of 51) | **0.98 (50 of 51)** |
+| Precision | 0.95 (2 false alarms) | 0.93 (4 false alarms) |
+| AP50 | 0.958 | 0.983 |
+| mAP50 (both classes) | 0.927 | 0.940 |
+
+- **Do show:**
+  - Labels from the field went into training, the model version changed, and the palm's status and map updated.
+  - v0 next to v1 on the **eval** tiles, read from `metrics.json`.
+- **The claim that holds:** *"One cycle of 9 field-checked tiles took ganoderma recall on held-out tiles from 0.82 to 0.98: 8 more of 51 infected palms found, for 2 more false alarms."*
+  - Say it with its limits:
+    - It is one cycle, measured on 51 palms, so one palm moves recall by 0.02.
+    - The field answers were simulated from the dataset's own labels (§7.2).
+  - The 9 tiles and the eval tiles come from the same area of the dataset. That is the point of the loop: **local, verified labels make the model better on that estate.** It does not show the gain carries over to a different estate.
+- **Don't claim:**
+  - That the model improves in general or on another estate.
+  - Results *on the demo tiles*, because v1 was trained on them.
+  - Anything from v0's earlier "recall 1.00". That number came from ultralytics padding tiles to 672 px, an input the app never gets (§6).
+- **Roadmap, not a result:** improvement over many cycles and across estates.
 
 ## 8. Rules elsewhere in the app that depend on this model
 
