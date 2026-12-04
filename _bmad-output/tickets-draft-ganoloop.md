@@ -56,8 +56,9 @@ target_store: GitHub Issues (once approved)
 | G-24 | Backup demo video | m4-pitch | Sat 16:00 | G-10, G-22 |
 | G-25 | Submission sent | spine | Sun 11:30 | G-22, G-24 |
 | G-26 | GIS export (GeoJSON) route | spine | Sat 12:00 | G-06 |
+| G-27 | Cost-aware ganoderma decision per crown | m1-model | Sat, before G-22 | G-19 |
 
-Tickets per workstream: spine 7, m1 4, m2 4, m3 6, m4 5. These are only the label counts. Anyone can claim any ticket.
+Tickets per workstream: spine 7, m1 5, m2 4, m3 6, m4 5. These are only the label counts. Anyone can claim any ticket.
 
 ## Tickets
 
@@ -317,10 +318,17 @@ Tickets per workstream: spine 7, m1 4, m2 4, m3 6, m4 5. These are only the labe
 - **Cut order:** goes before the 3D view (plan §5). If cut, G-16's slide line changes to "designed to export".
 - **Source:** spine AD-13
 
+### G-27 · Cost-aware ganoderma decision per crown
+- **Label:** m1-model · **Due:** Sat, before the G-22 dry run · **Blocked by:** G-19 · **Issue:** #39 (PRs used issue numbers #28–#38, so this isn't #28)
+- **Outcome:** each crown's class comes from its own ganoderma score against a threshold chosen on val from the cost of a missed palm versus a wasted visit, behind `config.DECISION_RULE` with today's rule (`"argmax"`) as the fallback.
+- **Done when:** see #39. In short: confirm the two class boxes per crown first; one decision path shared by `detect()` and the scorer; the store no longer re-checks `MIN_CONF`; T fitted per version into `metrics.json`; sensitivity for r = 2, 5, 10 and 20 posted; `"argmax"` reproduces PR #38 exactly; `"cost"` goes live only after one demo-loop run.
+- **Source:** model doc §9
+
 ## Notes
 
 - **Decision (2026-12-04, Sofia's pick, needs your OK):** tickets are cut **per workstream**, but each one ends in an outcome someone can check, not a layer like "the endpoint" or "the screen". The usual method would be 1–3 large end-to-end stories, but five people claiming work in parallel against fixed merge points need smaller tickets with one owner each.
 - **Open question (spine owner):** palms need a tile ID and offset for G-18 (see the G-02 assumption). Settle it before 12:00.
 - **Open question (G-01):** if building before the event isn't allowed, every Friday due time is wrong, and the board gets re-planned at kickoff.
 - **Decision (2026-12-04, user):** GIS-ready export added before the 12:00 data-format freeze (spine AD-13, ticket G-26). The optional proof on a real geo-referenced drone image stays off the board.
+- **Decision (2026-12-05, user):** G-27 added after the app-level check in G-19. The cost-aware rule replaces "the higher score wins" only once it has run through the demo loop; until then the demo stays on argmax. Open questions on #39: the cost ratio r (M4) and the fully-checked-tile export rule (G-18's owner).
 - **Left off the board:** pitch rehearsals (Saturday evening, everyone) are a calendar slot, not a ticket.

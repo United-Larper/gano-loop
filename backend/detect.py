@@ -86,10 +86,10 @@ def detect(image_path: Path, model_version: str) -> Detections:
     model = _load(model_version)
     # §5.3: predict at the image's own size, rounded up to the network's stride
     # of 32 -- never downscaled to 640, so crowns keep their trained pixel scale
-    # NMS at config.NMS_IOU: the same value every scoring run uses (§5.3)
+    # NMS at config.NMS_IOU and config.NMS_AGNOSTIC: the same values every scoring run uses (§5.3)
     imgsz = -(-max(width, height) // 32) * 32
     result = model.predict(source=str(image_path), imgsz=imgsz, conf=config.MIN_CONF,
-                           iou=config.NMS_IOU, verbose=False)[0]
+                           iou=config.NMS_IOU, agnostic_nms=config.NMS_AGNOSTIC, verbose=False)[0]
 
     block_id = image_path.stem
     layout = _layout_for(image_path)

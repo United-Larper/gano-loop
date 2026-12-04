@@ -107,3 +107,19 @@ def test_real_demo_block_detections():
     assert {d.tile_id for d in dets.detections} <= set(json.loads(
         (config.BLOCKS_DIR / "A01.tiles.json").read_text())["tiles"])
 
+
+
+def _iou(a, b):
+    w = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    return w * h / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - w * h)
+
+
+@pytest.mark.skipif(not (DEMO_BLOCK.exists() and (config.MODELS_DIR / "v1" / "weights.pt").exists()),
+                    reason="needs data/blocks/A01.jpg and models/v1")
+def test_one_class_per_crown():
+    # without NMS across classes, v1 put a ganoderma 0.51 and a healthy 0.27 box on one crown of the
+    # demo block, and the store would import them as two palms
+    ds = detect.detect(DEMO_BLOCK, "v1").detections
+    assert not [(a.det_id, b.det_id) for i, a in enumerate(ds) for b in ds[i + 1:]
+                if a.cls != b.cls and _iou(a.bbox, b.bbox) > config.NMS_IOU]
