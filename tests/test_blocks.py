@@ -66,14 +66,36 @@ def test_reupload_is_refused(monkeypatch):
     assert _upload().status_code == 201
     r = _upload()
     assert r.status_code == 409
-    assert "re-survey lands with G-17" in r.json()["detail"]
+    # the store's own wording, verbatim: G-17 can match any 409 this conflict produces
+    assert r.json()["detail"] == "block A01 already has palms; re-survey matching lands with G-17"
+
+
+def test_lost_upload_race_is_409(monkeypatch):
+    import sqlite3
+
+    monkeypatch.setattr(detect, "detect", lambda path, version: _dets("A01"))
+    # the pre-check passed, then a concurrent upload won the race and inserted first
+    monkeypatch.setattr(store, "import_survey",
+                        lambda d: (_ for _ in ()).throw(sqlite3.IntegrityError(
+                            "UNIQUE constraint failed: palms.id")))
+    r = _upload()
+    assert r.status_code == 409
+    assert r.json()["detail"] == "block A01 already has palms; re-survey matching lands with G-17"
+
+
+def test_too_large_upload_is_refused(monkeypatch):
+    monkeypatch.setattr(detect, "detect", lambda path, version: _dets("A01"))
+    monkeypatch.setattr(config, "MAX_UPLOAD_BYTES", 10)
+    r = _upload(content=b"x" * 11)
+    assert r.status_code == 413
+    assert not (config.BLOCKS_DIR / "A01.jpg").exists()  # nothing was written
 
 
 def test_bad_block_id_is_refused(monkeypatch):
     monkeypatch.setattr(detect, "detect", lambda path, version: _dets())
-    for bad in ("../evil", "A 01", "A/01"):
+    for bad in ("../evil", "A 01", "A/01", "A" * (config.BLOCK_ID_MAX_LEN + 1)):
         r = _upload(block_id=bad)
-        assert r.status_code == 400, (bad, r.status_code)
+        assert r.status_code == 400, (bad[:40], r.status_code)
     assert _upload(block_id="").status_code == 422  # FastAPI's own empty-field refusal
     assert not (config.BLOCKS_DIR / "evil.jpg").exists()  # nothing was written
 
@@ -87,13 +109,19 @@ def test_get_block_and_404(monkeypatch):
     assert client.get("/api/blocks/B02").status_code == 404
 
 
-def test_cache_fallback_served(monkeypatch):
+def test_cache_fallback_served(monkeypatch, caplog):
+    import logging
+
     _kill_detect(monkeypatch)
     _write_cache(IMG, _dets("A01"))
-    r = _upload()
+    with caplog.at_level(logging.ERROR, logger="backend.app"):
+        r = _upload()
     assert r.status_code == 201, r.text
     assert r.json()["source"] == "cache" and r.json()["survey_no"] == 1
     assert len(store.list_palms("A01")) == 30
+    # INV-3: serving the fallback must leave a trace -- a demo silently running
+    # on cache while the model is broken is exactly what the log is for
+    assert any("detection failed" in rec.getMessage() for rec in caplog.records)
 
 
 def test_cache_rejected_on_model_mismatch(monkeypatch):
@@ -118,6 +146,7 @@ def test_no_cache_is_an_honest_503(monkeypatch):
     r = _upload()
     assert r.status_code == 503
     assert "no detections are cached" in r.json()["detail"]
+    assert "RuntimeError" not in r.json()["detail"]  # internals stay in the server log
 
 
 def test_corrupt_cache_is_no_fallback(monkeypatch):
@@ -145,10 +174,25 @@ def test_seed_resets_the_db(monkeypatch):
     monkeypatch.setattr(detect, "detect", lambda path, version: _dets("A01"))
     _upload()
     assert config.DB_PATH.exists()
-    (config.BLOCKS_DIR / "A01.tiles.json").write_text("{}")  # seed verifies the demo block
+    # the layout seed verifies: the demo image's own sha, plus a stray journal sibling
+    config.BLOCKS_DIR.mkdir(parents=True, exist_ok=True)
+    (config.BLOCKS_DIR / "A01.tiles.json").write_text(json.dumps(
+        {"image_sha256": hashlib.sha256(IMG).hexdigest(), "tiles": {}}))
+    journal = config.DB_PATH.with_name(config.DB_PATH.name + "-journal")
+    journal.write_bytes(b"leftover")
     seed.main()
-    assert not config.DB_PATH.exists()  # the next upload re-imports survey 1 live
+    assert not config.DB_PATH.exists() and not journal.exists()  # fully reset
     assert store.list_palms("A01") is None
+
+
+def test_seed_refuses_a_tampered_demo_block(monkeypatch):
+    config.BLOCKS_DIR.mkdir(parents=True, exist_ok=True)
+    (config.BLOCKS_DIR / "A01.jpg").write_bytes(b"a different photo, same name")
+    (config.BLOCKS_DIR / "A01.tiles.json").write_text(json.dumps(
+        {"image_sha256": hashlib.sha256(b"stitched bytes").hexdigest(), "tiles": {}}))
+    with pytest.raises(SystemExit, match="stitch_demo"):
+        seed.main()
+    assert config.DB_PATH.exists() is False  # nothing half-reset
 
 
 @pytest.mark.skipif(not (V0.exists() and DEMO_BLOCK.exists()),

@@ -50,6 +50,20 @@ Oneshot route: `import_survey()`, `detect()`, `get_block()`, the contracts and t
 - `npm run build` → clean build (19 modules); `frontend/dist` is gitignored, so each machine builds once.
 - Live HTTP check (uvicorn, port 8123): `GET /` → 200 HTML (the built frontend, one process, AD-1); `POST /api/blocks` with the demo image → 201 `{survey_no: 1, source: "live"}`; `GET /api/blocks/A01/palms` → 52 palms (9 suspected, 14 at_risk, 29 healthy); re-upload → 409 "re-survey lands with G-17".
 
+## Review Triage Log
+
+Quick lens via subagent, 2026-12-05. Verdict: fix-first → all findings applied, suite re-run 55/55.
+
+| Sev | Finding | Resolution |
+|---|---|---|
+| Medium | Concurrent uploads of the same block both pass the 409 pre-check; the loser dies as a raw 500 (`sqlite3.IntegrityError` isn't caught). | **Patched** — `sqlite3.IntegrityError` maps to 409 with the store's own message; the DB, not the pre-check, is the authority. |
+| Medium | Serving the cache fallback swallowed the detection exception entirely — a demo could run on cache while the model is silently broken (INV-3). | **Patched** — `logger.exception` on every fallback path; test asserts the log record exists. |
+| Low | Pre-check 409 text differed from the store's ("already has a survey" vs "already has palms"); G-17 matching either response would miss one. | **Patched** — one wording, `_already_imported()`, used by pre-check and race path. |
+| Low | No upload size cap (whole file buffered in RAM) and no block_id length limit. | **Patched** — `MAX_UPLOAD_BYTES` (20 MB) read capped at cap+1 → 413; `BLOCK_ID_MAX_LEN` (32) → 400; both tunables in config.py. |
+| Low | 503 detail embedded the raw exception (paths, library internals) to any client. | **Patched** — details logged server-side; client message says what failed without internals; test asserts the exception type never reaches the client. |
+| Low | Any other image uploaded as `A01` before its first survey silently replaces the committed demo block; seed's existence-only check would pass while the layout sha guard silently discarded the tiles. | **Patched at reset time** — seed verifies the layout's `image_sha256` matches `A01.jpg` and tells you to re-stitch; the route still allows a first-upload overwrite by design (a new block's first upload must be able to write its image). |
+| Low | Deleting the DB while uvicorn runs raises a bare `PermissionError` on Windows and leaves `-journal` siblings — a half reset. | **Patched** — seed removes `""`/`-journal`/`-wal`/`-shm` and exits with "stop the app first" on `PermissionError`. |
+
 ## Verification
 
 **Commands:**

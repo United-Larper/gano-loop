@@ -1,5 +1,7 @@
 """One process serves /api and the built frontend (spine AD-1)."""
+import logging
 import re
+import sqlite3
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -9,11 +11,19 @@ from fastapi.staticfiles import StaticFiles
 from backend import config, detect, store
 from backend.contracts import Block, Detections, NewWorkOrder, Palm, WorkOrder
 
+logger = logging.getLogger(__name__)
+
 app = FastAPI(title="GanoLoop")
 
 _WGS84 = {"epsg:4326", "ogc:crs84", "wgs84", "wgs 84"}
 _BLOCK_ID = re.compile(r"^[A-Za-z0-9_-]+$")  # block_id becomes a filename: no path parts
 _IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
+
+
+def _already_imported(block_id: str) -> str:
+    # the store's own wording (store._import raises the same), so G-17 can match
+    # any 409 this conflict produces, pre-check or race, in one way
+    return f"block {block_id} already has palms; re-survey matching lands with G-17"
 
 
 def _cached_detections(path: Path) -> Detections | None:
@@ -36,31 +46,43 @@ def post_block(block_id: str = Form(...), image: UploadFile = File(...)) -> dict
     cache names this block and the active model (the PR #36 guard). Anything
     else is an honest 503: the demo never serves a stale survey.
     """
-    if not _BLOCK_ID.fullmatch(block_id):
-        raise HTTPException(400, f"invalid block_id {block_id!r}: letters, digits, - and _ only")
+    if not (_BLOCK_ID.fullmatch(block_id) and len(block_id) <= config.BLOCK_ID_MAX_LEN):
+        raise HTTPException(400, f"invalid block_id {block_id!r}: up to {config.BLOCK_ID_MAX_LEN} "
+                                 f"letters, digits, - and _ only")
     if store.get_block(block_id) is not None:
-        raise HTTPException(409, f"block {block_id} already has a survey; re-survey lands with G-17")
+        raise HTTPException(409, _already_imported(block_id))
     suffix = Path(image.filename or "").suffix.lower()
     path = config.BLOCKS_DIR / f"{block_id}{suffix if suffix in _IMAGE_SUFFIXES else '.jpg'}"
+    data = image.file.read(config.MAX_UPLOAD_BYTES + 1)  # never buffer more than the cap
+    if len(data) > config.MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"image over {config.MAX_UPLOAD_BYTES // (1024 * 1024)} MB "
+                                 f"is not a block photo")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(image.file.read())
+    path.write_bytes(data)
 
     try:
         dets, source = detect.detect(path, config.ACTIVE_MODEL), "live"
-    except Exception as e:  # missing model, broken torch, crash: the cache is the fallback
+    except Exception:
+        # INV-3: the fallback must never be silent -- a demo running on cache
+        # while the model is broken has to be visible in the server log
         cached = _cached_detections(path)
         if cached is None:
-            raise HTTPException(503, f"detection failed ({type(e).__name__}: {e}) and no "
-                                     f"detections are cached for this image")
+            logger.exception("detection failed on %s and no cache applies", path)
+            raise HTTPException(503, "detection failed and no detections are cached for this image")
         if cached.block_id != block_id or cached.model_version != config.ACTIVE_MODEL:
-            raise HTTPException(503, f"detection failed ({type(e).__name__}: {e}) and the cached "
-                                     f"detections are for block {cached.block_id} / model "
-                                     f"{cached.model_version}, not {block_id} / {config.ACTIVE_MODEL}")
+            logger.exception("detection failed on %s; cache mismatch (block %s, model %s)",
+                             path, cached.block_id, cached.model_version)
+            raise HTTPException(503, f"detection failed and the cached detections are for block "
+                                     f"{cached.block_id} / model {cached.model_version}, not "
+                                     f"{block_id} / {config.ACTIVE_MODEL}")
+        logger.exception("detection failed on %s: serving the cached survey", path)
         dets, source = cached, "cache"
     try:
         survey_no = store.import_survey(dets)
     except ValueError as e:
         raise HTTPException(409, str(e))
+    except sqlite3.IntegrityError:  # lost a concurrent upload of the same block: the DB is the authority
+        raise HTTPException(409, _already_imported(block_id))
     return {"block": store.get_block(block_id), "survey_no": survey_no, "source": source}
 
 
