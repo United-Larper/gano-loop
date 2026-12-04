@@ -58,6 +58,7 @@ def test_utm_transform_converts_to_wgs84():
     _geo_block((600000.0, 0.5, 0.0, 400000.0, 0.0, -0.5), "EPSG:32647")
     r = TestClient(app).get("/api/blocks/T01/palms.geojson")
     assert r.status_code == 200
+    assert r.headers["content-type"] == "application/geo+json"
     body = r.json()
     assert body["type"] == "FeatureCollection"
     assert len(body["features"]) == 1
@@ -79,8 +80,11 @@ def test_wgs84_block_exports_without_conversion():
     assert f["geometry"]["coordinates"] == [100.5244140625, 3.951171875]
 
 
-def test_null_crs_with_geotransform_is_assumed_wgs84():
-    # crs unstated: RFC 7946's default is WGS84, so the export is as-is.
+def test_geotransform_without_crs_gets_409():
+    # A projected geotransform with no crs would export metres as lon/lat:
+    # RFC 7946's WGS84 default describes the output file, not the input
+    # raster. AD-13 forbids faking coordinates, so the route refuses.
     _geo_block((100.5, 2**-12, 0.0, 4.0, 0.0, -(2**-12)), None)
-    f = _features()[0]
-    assert f["geometry"]["coordinates"] == [100.5244140625, 3.951171875]
+    r = TestClient(app).get("/api/blocks/T01/palms.geojson")
+    assert r.status_code == 409
+    assert r.json() == {"detail": "block has a geotransform but no crs"}

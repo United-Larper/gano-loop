@@ -1,6 +1,6 @@
 """One process serves /api and the built frontend (spine AD-1)."""
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend import config, store
@@ -23,9 +23,11 @@ def get_palms(block_id: str) -> list[Palm]:
 def get_palms_geojson(block_id: str) -> dict:
     """A standard GeoJSON palm layer, WGS84 lon/lat (spine AD-13).
 
-    A null crs is exported as-is (RFC 7946's default); any other crs that is
-    not WGS84 is converted with pyproj, imported only here so the app runs
-    without it until a block with a real coordinate system is exported.
+    A crs that is not WGS84 is converted with pyproj, imported only here so
+    the app runs without it until a block with a real coordinate system is
+    exported. A geotransform with no crs is refused: RFC 7946's WGS84
+    default describes the output file, not the input raster, and exporting
+    projected metres as lon/lat would fake coordinates (AD-13).
     """
     block = store.get_block(block_id)
     if block is None:
@@ -33,10 +35,13 @@ def get_palms_geojson(block_id: str) -> dict:
     if block.geotransform is None:
         # Never fake one: the public dataset is anonymised (AD-13).
         raise HTTPException(409, "block has no geotransform (public dataset is anonymised)")
+    if block.crs is None:
+        # Projected metres exported as lon/lat would be faked coordinates.
+        raise HTTPException(409, "block has a geotransform but no crs")
 
     gt = block.geotransform
     to_wgs84 = None
-    if block.crs is not None and block.crs.strip().lower() not in _WGS84:
+    if block.crs.strip().lower() not in _WGS84:
         from pyproj import Transformer
 
         to_wgs84 = Transformer.from_crs(block.crs, "EPSG:4326", always_xy=True).transform
@@ -53,7 +58,10 @@ def get_palms_geojson(block_id: str) -> dict:
                            "ai_class": p.ai_class, "ai_conf": p.ai_conf,
                            "model_version": p.model_version},
         })
-    return {"type": "FeatureCollection", "features": features}
+    return JSONResponse(
+        {"type": "FeatureCollection", "features": features},
+        media_type="application/geo+json",  # RFC 7946 §12
+    )
 
 
 @app.post("/api/work-orders", status_code=201)
