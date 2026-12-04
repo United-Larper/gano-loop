@@ -10,6 +10,7 @@ MODELS_DIR = ROOT / "models"
 FRONTEND_DIST = ROOT / "frontend" / "dist"
 
 MIN_CONF = 0.25  # detections below this are dropped; fixed before v0 trained, checked on val (models/v0/metrics.json)
+GSD_M = 0.0408  # the dataset's ground sample distance; every block this weekend is the demo block
 NEIGHBOUR_RADIUS_M = 9.0  # about one palm spacing; confirm against measured crown spacing
 ACTIVE_MODEL = "v0"  # start-of-demo model; the app switches it after a retrain
 TILE_PX = 640  # dataset tiles are 640 x 640 px

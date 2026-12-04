@@ -1,0 +1,100 @@
+"""G-13: detect() behind one function (spine AD-2, model doc §5.3)."""
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from PIL import Image, ImageDraw
+
+from backend import config, detect
+from backend.contracts import Detections
+
+V0 = config.MODELS_DIR / "v0" / "weights.pt"
+DEMO_BLOCK = config.BLOCKS_DIR / "A01.jpg"
+
+
+@pytest.fixture(autouse=True)
+def tmp_cache(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "CACHE_DIR", tmp_path / "cache")
+
+
+def _block_image(path, size=(1920, 1920)):
+    """A green field with lighter circles standing in for crowns."""
+    img = Image.new("RGB", size, (40, 90, 40))
+    d = ImageDraw.Draw(img)
+    for x in range(200, size[0], 300):
+        for y in range(200, size[1], 300):
+            d.ellipse((x - 90, y - 90, x + 90, y + 90), fill=(95, 145, 75))
+    img.save(path, quality=92)
+    return path
+
+
+def _sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _detect(tmp_path, size=(1920, 1920)):
+    # the real model runs on CPU: this suite takes a few seconds, by design
+    return detect.detect(_block_image(tmp_path / "A01.jpg", size), "v0")
+
+
+@pytest.mark.skipif(not V0.exists(), reason="models/v0/weights.pt not present")
+def test_returns_contract_with_cache(tmp_path):
+    img = tmp_path / "A01.jpg"
+    dets = _detect(tmp_path)
+    assert isinstance(dets, Detections)
+    assert (dets.block_id, dets.model_version, dets.gsd_m) == ("A01", "v0", config.GSD_M)
+    assert dets.image_size == (1920, 1920) and dets.image == "A01.jpg"
+    assert dets.geotransform is None and dets.crs is None  # AD-13: never derived
+    cache = config.CACHE_DIR / f"{_sha(img)}.json"
+    assert Detections.model_validate_json(cache.read_text()) == dets
+
+
+def _sha(path):
+    import hashlib
+
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+@pytest.mark.skipif(not V0.exists(), reason="models/v0/weights.pt not present")
+def test_conf_floor_and_tile_grid(tmp_path):
+    dets = _detect(tmp_path)
+    for d in dets.detections:
+        assert d.conf >= config.MIN_CONF
+        assert d.cls in ("healthy", "ganoderma")
+        row, col = int(d.cy // 640), int(d.cx // 640)
+        assert d.tile_id == f"A01_r{row}c{col}"
+        assert list(d.tile_xy) == [col * 640, row * 640]
+        assert d.bbox[0] <= d.cx <= d.bbox[2] and d.bbox[1] <= d.cy <= d.bbox[3]
+
+
+def test_tile_layout_names_source_tile(tmp_path):
+    layout = {"P6G_T000062": [640, 640]}
+    assert detect._tile("A01", 700.0, 900.0, layout) == ("P6G_T000062", (640, 640))
+    # outside every layout cell: back to the grid naming
+    assert detect._tile("A01", 10.0, 10.0, layout) == ("A01_r0c0", (0, 0))
+    assert detect._tile("A01", 700.0, 900.0, {}) == ("A01_r1c1", (640, 640))
+
+
+def test_layout_file_is_read(tmp_path, monkeypatch):
+    img = _block_image(tmp_path / "A01.jpg")
+    (tmp_path / "A01.tiles.json").write_text(json.dumps({"P6G_T000062": [0, 0]}))
+    assert detect._layout_for(img) == {"P6G_T000062": [0, 0]}
+    assert detect._layout_for(tmp_path / "B02.jpg") == {}
+
+
+def test_unknown_model_version_refused(tmp_path):
+    img = _block_image(tmp_path / "A01.jpg")
+    with pytest.raises(FileNotFoundError, match="no weights"):
+        detect.detect(img, "v99")
+
+
+@pytest.mark.skipif(not DEMO_BLOCK.exists(), reason="data/blocks/A01.jpg not stitched yet")
+def test_real_demo_block_detections():
+    dets = detect.detect(DEMO_BLOCK, "v0")
+    assert isinstance(dets, Detections)
+    assert dets.image_size == (1920, 1920)
+    assert len(dets.detections) > 0
+    assert {d.tile_id for d in dets.detections} <= set(json.loads(
+        (config.BLOCKS_DIR / "A01.tiles.json").read_text()))
+
