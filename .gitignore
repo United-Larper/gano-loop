@@ -21,3 +21,5 @@ data/ganoloop.db
 data/cache/
 frontend/node_modules/
 frontend/dist/
+data/mendeley/
+data/yolo/

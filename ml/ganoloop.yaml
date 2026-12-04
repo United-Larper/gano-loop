@@ -1,0 +1,9 @@
+# YOLO dataset for training v0 (model doc §5.2). Run from the repo root after ml/convert_coco.py.
+# Splits come from ml/splits.json; the demo tiles appear in none of these lists (AD-8).
+path: data/yolo
+train: images/train
+val: images/val
+test: images/eval
+names:
+  0: ganoderma
+  1: healthy
