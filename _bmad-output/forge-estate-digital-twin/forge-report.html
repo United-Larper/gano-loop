@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ganoderma Loop Forge</title>
+<style>
+:root{--bg:#f6f3ea;--paper:#fffdf7;--ink:#1f2a1f;--muted:#5d6a5c;--line:#ddd5c2;--accent:#2f6b3a;--warn:#a5551d;--bad:#8f2a2a;--seal:#9b1c1c;--seal-hi:#c43a3a}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141a14;--paper:#1c241c;--ink:#e8ecdf;--muted:#a3ae9f;--line:#334033;--accent:#7cc48a;--warn:#e0a06b;--bad:#e08a8a;--seal:#b52a2a;--seal-hi:#e05252}}
+:root[data-theme="dark"]{--bg:#141a14;--paper:#1c241c;--ink:#e8ecdf;--muted:#a3ae9f;--line:#334033;--accent:#7cc48a;--warn:#e0a06b;--bad:#e08a8a;--seal:#b52a2a;--seal-hi:#e05252}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Georgia,"Iowan Old Style",serif}
+main{max-width:860px;margin:0 auto;padding:32px 16px 64px}
+header{display:flex;gap:24px;align-items:center;flex-wrap:wrap;border-bottom:2px solid var(--line);padding-bottom:20px}
+header .t{flex:1 1 320px}
+h1{font-size:clamp(1.6rem,4vw,2.3rem);line-height:1.15;margin:0 0 8px}
+h2{font-size:1.15rem;letter-spacing:.04em;text-transform:uppercase;margin:36px 0 12px;color:var(--accent)}
+.sub{color:var(--muted);margin:0}
+.seal{flex:0 0 150px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+ol.flow{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:8px}
+ol.flow li{counter-increment:s;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px 14px 10px 52px;position:relative}
+ol.flow li::before{content:counter(s);position:absolute;left:12px;top:9px;width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--paper);font:700 14px/28px system-ui,sans-serif;text-align:center}
+ol.flow li.key{border-color:var(--accent);border-width:2px}
+.tag{font:600 11px/1 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.06em;padding:3px 7px;border-radius:4px;margin-left:6px;vertical-align:2px;border:1px solid currentColor}
+.real{color:var(--accent)}.mock{color:var(--warn)}
+ul{padding-left:20px;margin:0}li{margin:6px 0}
+.rej li::marker{content:"✕  ";color:var(--bad)}
+.weak li::marker{content:"⚠  ";color:var(--warn)}
+.lock li::marker{content:"✓  ";color:var(--accent)}
+table{width:100%;border-collapse:collapse;font-size:.95rem}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:600 .8rem system-ui,sans-serif;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.table-wrap{overflow-x:auto}
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.p{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:.92rem}
+.p b{display:block;font-family:system-ui,sans-serif}
+.p i{color:var(--muted)}
+.foot{margin-top:40px;color:var(--muted);font-size:.85rem}
+code{font-size:.85em}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="t">
+    <p class="sub">BMad Forge · ATOX × TAMAPUSC Malaysia AI Hackathon 2026 · Hi3D track</p>
+    <h1>Ganoderma closed loop on a 3D oil palm estate twin</h1>
+    <p class="sub">Goal: test whether the idea holds up so the team can decide go / no-go. Forged 1 Dec 2026.</p>
+  </div>
+  <svg class="seal" viewBox="0 0 160 160" role="img" aria-label="Wax seal: Hardened">
+    <defs><radialGradient id="g" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="var(--seal-hi)"/><stop offset="1" stop-color="var(--seal)"/></radialGradient></defs>
+    <path fill="url(#g)" d="M80 6c9 0 12 8 20 10s16-3 22 3 1 14 4 21 11 10 11 19-7 12-8 20 5 15-1 21-14 1-21 4-10 11-19 11-12-7-20-8-15 5-21-1-1-14-4-21S6 89 6 80s7-12 8-20-5-15 1-21 14-1 21-4S71 6 80 6z" transform="translate(0 -2)"/>
+    <circle cx="80" cy="78" r="50" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="2" stroke-dasharray="3 4"/>
+    <text x="80" y="72" text-anchor="middle" fill="#fff" font-family="Georgia,serif" font-size="13" letter-spacing="2">BMAD FORGE</text>
+    <text x="80" y="94" text-anchor="middle" fill="#fff" font-family="Georgia,serif" font-weight="700" font-size="19" letter-spacing="1.5">HARDENED</text>
+    <text x="80" y="112" text-anchor="middle" fill="#fff" fill-opacity=".85" font-family="Georgia,serif" font-size="10">01 · XII · 2026</text>
+  </svg>
+</header>
+
+<h2>Outcome</h2>
+<div class="card">
+  <p style="margin:0">The original idea (an end-to-end estate operations twin: gangs, harvesting, lorries, weighbridge) was narrowed to one problem with strong evidence and real AI: <b>Ganoderma basal stem rot</b>. About 13.7% of 1.46m ha surveyed is infected (MPOB data, 2025). What's new is <b>the loop, not the detector</b>: field checks become verified labels that retrain the model. No commercial or published full loop was found. The operations flow moves to the roadmap.</p>
+</div>
+
+<h2>The demo flow</h2>
+<ol class="flow">
+  <li>Upload a drone image of an estate block <span class="tag real">real</span></li>
+  <li>AI census: detect every crown, healthy or infected, with a measured score on the public dataset <span class="tag real">real</span></li>
+  <li>3D block: each crown becomes a Hi3D palm, infected in red, neighbours at risk <span class="tag real">real</span></li>
+  <li>Action plan and RM at risk per block; a rule table maps severity to a verified treatment <span class="tag mock">simple</span></li>
+  <li>Work order to a mandor's gang <span class="tag mock">simple</span></li>
+  <li>Field check on phone: record severity, or "not infected" <span class="tag mock">simple</span></li>
+  <li>Re-survey: block health trend <span class="tag mock">one view</span></li>
+  <li class="key">Field checks become verified labels that retrain the model, shown as one real cycle <span class="tag real">real</span></li>
+</ol>
+
+<h2>Locked</h2>
+<div class="card"><ul class="lock">
+  <li>User: the estate manager. The mandor and field gang act on the output.</li>
+  <li>The demo is end to end, not detection alone: judges reward solving the problem, not spotting it.</li>
+  <li>Severity comes from the mandor's field check, not the AI. Only verified treatments: sanitation at replanting, hexaconazole trunk injection.</li>
+  <li>Gangs, harvesting, lorry dispatch and the weighbridge are the roadmap slide.</li>
+</ul></div>
+
+<h2>Rejected</h2>
+<div class="card"><ul class="rej">
+  <li><b>Labour shortage and gang allocation as the core:</b> biggest number (RM7.5bn–20bn/yr), but the AI would be a heuristic on made-up data.</li>
+  <li><b>Fruit theft and leakage reconciliation as the core:</b> weakest, oldest and most regional evidence. FGV Prodata and Quarto already link weighbridges to traceability.</li>
+  <li><b>Pitching "early warning":</b> RGB drones only see visible canopy symptoms.</li>
+</ul></div>
+
+<h2>Weak points that survived</h2>
+<div class="card"><ul class="weak">
+  <li>Desk research only: no estate manager or krani has been spoken to yet.</li>
+  <li>Published RGB drone accuracy is about 69–74%. Light infections are hard to separate, and the dataset's "healthy" labels are not lab-confirmed.</li>
+  <li>"No full loop exists" is medium confidence: vendor sites were not crawled.</li>
+  <li>Soil mounding, isolation trenches and a replant threshold are unverified, so keep them off the slides.</li>
+  <li>How the 3D scene ties to detections is not yet decided. Without that link, the Hi3D award case is weak.</li>
+  <li>Buildability in about 1.5 days is untested.</li>
+</ul></div>
+
+<h2>Estimated rubric fit</h2>
+<div class="card table-wrap">
+<table>
+<tr><th>Criterion</th><th>Weight</th><th>Estimate</th><th>Main risk</th></tr>
+<tr><td>Local Need &amp; Impact</td><td>30</td><td>24–27</td><td>No first-hand estate voice</td></tr>
+<tr><td>AI Integration</td><td>20</td><td>14–17</td><td>Modest RGB accuracy; retraining must be shown</td></tr>
+<tr><td>Innovation &amp; Creativity</td><td>20</td><td>13–16</td><td>Looks like "another detector" if the loop is buried</td></tr>
+<tr><td>Prototype Execution</td><td>20</td><td>12–16</td><td>Model + 3D + workflow in 1.5 days</td></tr>
+<tr><td>Presentation &amp; Pitch</td><td>10</td><td>7–9</td><td>8 steps in a 3-minute slot</td></tr>
+<tr><td><b>Total</b></td><td>100</td><td><b>~70–85</b></td><td>Judgement estimate on a proposed rubric</td></tr>
+</table>
+</div>
+
+<h2>Who pressure-tested it</h2>
+<div class="people">
+  <div class="p"><b>📊 Mary · Business Analyst</b><i>“That's a feature list, not a problem statement. Who loses money, and how do we know?”</i></div>
+  <div class="p"><b>📋 John · Product Manager</b><i>“‘Estate manager’ is a job title, not a finding.”</i></div>
+  <div class="p"><b>🏗️ Winston · Architect</b><i>“The first candidate where the AI isn't hand-waved.”</i></div>
+  <div class="p"><b>🎨 Sally · UX Designer</b><i>“If the 3D is pre-built and detections are pasted on, judges see the trick in 10 seconds.”</i></div>
+  <div class="p"><b>📏 Level · Claim Checker</b><i>“The dataset is binary. The AI can't pick the treatment.”</i></div>
+  <div class="p"><b>🚢 Dana · Pragmatist</b><i>“Let the mandor confirm severity; the rules pick the action.”</i></div>
+  <div class="p"><b>🛑 Killjoy · Loop Stopper</b><i>“Three core problems. One demo can carry one.”</i></div>
+  <div class="p"><b>⚡ Victor · Innovation Strategist (old BMAD persona, voiced from memory)</b><i>“The 3D twin isn't the product. The loop is.”</i></div>
+  <div class="p"><b>🌴 Encik Rahman · Estate manager (invented)</b><i>“Bunch counts and mill tonnage never match.”</i></div>
+  <div class="p"><b>👷 Pak Hassan · Mandor (invented)</b><i>“19 men, 40 blocks. Where do I send them?”</i></div>
+  <div class="p"><b>🎓 Dr. Aishah · Hackathon judge (invented)</b><i>“Bring one real quote, one real number.”</i></div>
+  <div class="p"><b>🔬 Dr. Idris · Plant pathologist (invented)</b><i>“Pitch mapping at scale, not early warning.”</i></div>
+  <div class="p"><b>🚁 Mei Ling · Drone survey operator (invented)</b><i>“You won't get photogrammetry data in a day and a half.”</i></div>
+</div>
+
+<p class="foot">Record: <code>forge-estate-digital-twin.md</code> · Evidence: <code>../research-ganoderma-closed-loop/research-ganoderma-closed-loop.md</code> (20 sources). Figures are desk research; see the report for citations and confidence.</p>
+</main>
+</body>
+</html>

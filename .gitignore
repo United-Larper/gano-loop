@@ -1,0 +1,14 @@
+# Agent skills and BMad runtime: each teammate installs their own (see bmad-team.yaml)
+.claude/
+.agents/
+.impeccable/
+
+# BMad: keep only the team's shared settings in _bmad/custom/
+_bmad/*
+!_bmad/custom/
+_bmad/custom/*.user.toml
+skills-lock.json
+
+# Research working files (the finished research doc is kept)
+_bmad-output/research-ganoderma-closed-loop/digests/
+_bmad-output/research-ganoderma-closed-loop/claims.md

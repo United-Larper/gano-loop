@@ -1,0 +1,267 @@
+---
+title: "GanoLoop detector: model, maths and training"
+status: draft
+created: "2026-12-04"
+companion_of: arch-spine-ganoloop.md
+sources:
+  - https://docs.ultralytics.com/models/yolo26/
+  - https://arxiv.org/abs/2606.03748
+  - https://raw.githubusercontent.com/ultralytics/ultralytics/main/ultralytics/cfg/default.yaml
+  - https://raw.githubusercontent.com/ultralytics/ultralytics/main/ultralytics/utils/tal.py
+  - https://docs.ultralytics.com/reference/utils/loss
+  - https://data.mendeley.com/datasets/s23jvbpnr3
+---
+
+# GanoLoop detector: model, maths and training
+
+How the detector works, the maths it optimises, how we train it, how we score it, and how a field check turns into retraining. It's for M1 to build from and for whoever answers the judges' technical questions.
+
+Every claim carries one of three tags: **[verified]** (read from the source on 4 Dec 2026), **[paper summary]** (from the YOLO26 paper, but taken from an extracted summary rather than the verbatim text) or **[from memory]** (not checked; confirm against the installed code).
+
+## 1. What we use and why
+
+| Choice | Value | Why |
+|---|---|---|
+| Task | Object detection: one box and one class per palm crown | We need *where* each palm is (for the 3D block and work orders), not just "this tile has disease" |
+| Model | **YOLO26n** (`yolo26n.pt`), pretrained on COCO, fine-tuned on our data | Smallest current Ultralytics model. 38.9 ms per 640 image on CPU (ONNX), 2.4 M parameters, 40.9 mAP50-95 on COCO [verified, YOLO26 docs]. Fast enough for live detection on the demo laptop |
+| Fallback model | **YOLO11n** (`yolo11n.pt`) | Same API and training command. Use it if the installed ultralytics has no YOLO26 weights |
+| Library | `ultralytics` 8.4.x | The latest release we found was 8.4.216 (Nov 2026), from a download-stats site, not PyPI itself. Pin whatever installs |
+| Classes | `0 = survey_negative_normal_palm`, `1 = ganoderma_affected_palm` | The dataset's own two classes [verified, Mendeley page] |
+| Training approach | **Transfer learning**, not training from scratch | 1,128 training tiles is far too few to learn visual features from zero. COCO pretraining already gives edges, textures and shapes |
+
+**In one line for the judges:** a COCO-pretrained YOLO26-nano detector, fine-tuned on 9,400 crowns labelled from field surveys, scored on plantation blocks it never saw. Every field check then becomes a new verified label for the next fine-tune.
+
+## 2. The data, and what it means for the model
+
+From the Mendeley page [verified]:
+- **Dataset:** "UAV RGB Image Dataset for Object Detection of Ganoderma-Affected Oil Palm Trees", v2, DOI 10.17632/s23jvbpnr3.2. Bina Nusantara University (Indonesia). **License CC BY 4.0**, so the slides must cite it.
+- **Images:** 1,352 RGB tiles, 640 × 640 px, cut from one August 2023 drone orthomosaic at about **0.0408 m/px**. Each tile covers 640 × 0.0408 ≈ **26 m × 26 m**.
+- **Labels:** 9,400 crowns in COCO format: **722 ganoderma (7.7%)** and 8,678 survey-negative-normal.
+- **Official splits:** 1,128 train, 106 val, 118 test, **split by geographically separate plantation blocks**. That makes the test score an honest "unseen estate block" score.
+- "Survey-negative-normal" doesn't mean lab-confirmed healthy. Exact UTM coordinates, block IDs and palm IDs were removed from the public release.
+
+What that means for the model:
+1. **Crowns are large objects, not small ones.** A mature crown spanning about 8–12 m [from memory] covers roughly 200–300 px. YOLO26's small-object feature (STAL, section 4.3) hardly matters here. What does matter is that **crowns get cut off at tile edges**, so expect lower scores on partly visible crowns.
+2. **The classes are badly imbalanced (7.7% positive).** A model that calls every palm healthy is still 92% "accurate". That's why we report recall and precision on the ganoderma class (section 6), not accuracy.
+3. **Labels come from field surveys and are noisy.** Some "normal" palms are probably early infections. This is exactly the weakness the field-check loop corrects (section 7).
+4. **The demo block must not leak into training.** Section 5.1 explains how.
+
+## 3. How the network works
+
+### 3.1 Data flow
+
+```mermaid
+flowchart LR
+  IMG["RGB tile<br/>640×640×3"] --> BB["Backbone<br/>conv + BN + SiLU blocks"]
+  BB --> P3["P3 features<br/>stride 8 → 80×80"]
+  BB --> P4["P4 features<br/>stride 16 → 40×40"]
+  BB --> P5["P5 features<br/>stride 32 → 20×20"]
+  P3 & P4 & P5 --> NECK["Neck<br/>top-down + bottom-up feature fusion"]
+  NECK --> O2M["One-to-many head<br/>(training signal; NMS at inference)"]
+  NECK --> O2O["One-to-one head<br/>(NMS-free, ≤300 boxes)"]
+```
+
+- **Building block:** every convolution is followed by batch norm and the SiLU activation:
+  $$y = \mathrm{SiLU}(\mathrm{BN}(W * x)),\qquad \mathrm{SiLU}(z) = z\,\sigma(z) = \frac{z}{1+e^{-z}}$$
+  [from memory: the standard Ultralytics Conv block]
+- **Three scales.** Predictions come from three feature maps with strides 8, 16 and 32. At 640 px that gives $80^2 + 40^2 + 20^2 = 6400 + 1600 + 400 = \mathbf{8400}$ candidate points per image. This matches the one-to-many head's output shape, $(N,\ n_c+4,\ 8400)$ [verified, YOLO26 docs].
+- **Anchor-free boxes.** Each candidate point at grid centre $(c_x, c_y)$, on a level with stride $s$, predicts four distances $(l, t, r, b)$ to the box edges:
+  $$x_1 = c_x - l\cdot s,\quad y_1 = c_y - t\cdot s,\quad x_2 = c_x + r\cdot s,\quad y_2 = c_y + b\cdot s$$
+  [from memory: the Ultralytics `dist2bbox` decode]
+- **Class scores.** Each point also gives one logit per class, turned into a probability with a sigmoid: $p_k = \sigma(z_k)$. That's two independent probabilities for our two classes, not a softmax.
+
+### 3.2 What YOLO26 changed from YOLO11
+
+| Change | YOLO11 | YOLO26 | Source |
+|---|---|---|---|
+| Box regression | **DFL**: each of the 4 distances is predicted as a distribution over $K=16$ bins, giving $4K$ outputs per point | **Direct regression** (`reg_max=1`): 4 numbers per point, trained with **L1 loss** | [verified, paper S3: "DFL is removed and direct regression with an L1 loss is used instead; the dfl field … now scales the L1 regression loss gain"] |
+| Duplicate removal | Always NMS | **Two heads**: one-to-many (uses NMS) and one-to-one (NMS-free, up to 300 boxes). Both are trained | [verified, docs and paper] |
+| Loss balancing | Fixed gains | **ProgLoss**: the loss weight moves from the one-to-many head to the one-to-one head over training | [paper summary] |
+| Label assignment | TAL | TAL plus **STAL** for very small objects | [paper summary + tal.py] |
+| Optimiser | SGD or AdamW (`auto`) | **MuSGD**: a mix of the Muon and SGD optimisers | [verified that it exists, no formula given] |
+
+Removing DFL is why YOLO26n is smaller and faster on CPU. The paper says removing DFL alone takes YOLO11n from 2.6 M to 2.3 M parameters and from 6.5 to 5.2 GFLOPs [verified, paper intro].
+
+## 4. The maths of training
+
+Training minimises one loss over the training set by gradient descent. Each step is: run the network, **assign** predictions to ground-truth crowns (4.1), **score** the assigned predictions (4.2), then **update** the weights (4.4).
+
+### 4.1 Which prediction is responsible for which crown (Task-Aligned Assignment)
+
+For each ground-truth crown $g$ of class $k$, every candidate point $i$ inside the box gets an **alignment score**:
+$$t_{i,g} = s_{i,k}^{\ \alpha}\cdot u_{i,g}^{\ \beta}$$
+- $s_{i,k}$ is the predicted probability for class $k$.
+- $u_{i,g}$ is the overlap between the predicted box and the crown, measured as CIoU clamped at 0 [verified, tal.py: `align_values = bbox_scores.pow(alpha) * overlap_values.pow(beta)`, overlap = CIoU].
+- With $\beta = 6$, the score depends mostly on box overlap: a point has to locate the crown well before its class score counts.
+- The top-$k$ points by $t$ become positives for that crown. A point claimed by two crowns goes to the one it overlaps most.
+
+**Soft targets.** A positive point's class target isn't 1. It's the alignment score, normalised so the best point for each crown gets that crown's best IoU [verified, tal.py `_forward`]:
+$$\hat t_{i,g} = \frac{t_{i,g}}{\max_j t_{j,g}}\cdot \max_j u_{j,g}$$
+So the class target already reflects how good the box is.
+
+**Parameter values.** The installed code is the truth, so log the values the trainer actually uses.
+- The code's constructor defaults are `topk=13, alpha=1.0, beta=6.0` [verified, tal.py], but the loss may pass other values in.
+- The paper uses `topk=10` for the one-to-many head, and `topk=7` followed by `topk2=1` for the one-to-one head, giving exactly one prediction per crown [paper summary].
+
+**STAL** (small-target assignment) only matters for boxes smaller than one stride. In the code, any ground-truth side shorter than `stride_val` (16 px by default) is enlarged to 16 px when picking candidates [verified, tal.py]. Our crowns are about 200 px, so **STAL does nothing on our data**.
+
+### 4.2 The loss
+
+For each head $h \in \{\text{o2m}, \text{o2o}\}$:
+$$\mathcal{L}_h = \lambda_{box}\,\mathcal{L}_{IoU} + \lambda_{cls}\,\mathcal{L}_{cls} + \lambda_{l1}\,\mathcal{L}_{L1}$$
+
+**Classification: binary cross-entropy with soft targets**, averaged over all 8400 points and both classes. Points that aren't positives have target 0.
+$$\mathcal{L}_{cls} = -\frac{1}{\sum \hat t}\sum_{i,k}\Big[\hat t_{i,k}\log\sigma(z_{i,k}) + (1-\hat t_{i,k})\log\big(1-\sigma(z_{i,k})\big)\Big]$$
+[from memory: BCE-with-logits in Ultralytics `v8DetectionLoss`. The YOLO26 paper doesn't restate the class loss, so check `loss.py` in the installed version.]
+
+**Box overlap: CIoU loss** on positive points, weighted by $\hat t$:
+$$\mathcal{L}_{IoU} = 1 - \mathrm{CIoU},\qquad \mathrm{CIoU} = \mathrm{IoU} - \frac{\rho^2(\mathbf{b},\mathbf{b}^{gt})}{c^2} - \alpha_v v$$
+$$v = \frac{4}{\pi^2}\Big(\arctan\frac{w^{gt}}{h^{gt}} - \arctan\frac{w}{h}\Big)^2,\qquad \alpha_v = \frac{v}{(1-\mathrm{IoU}) + v}$$
+- $\rho$ is the distance between the two box centres, and $c$ is the diagonal of the smallest box enclosing both.
+- So CIoU penalises poor overlap, centres that are far apart, and mismatched shapes. [CIoU as the box term: verified from the Ultralytics loss reference ("CIoU plus DFL, with L1 used instead of DFL when reg_max ≤ 1"). The formula is the standard CIoU definition, from memory.]
+
+**Box distances: L1** on the four predicted distances. This replaces DFL in YOLO26 [verified, paper S3]:
+$$\mathcal{L}_{L1} = \sum_{d\in\{l,t,r,b\}} |\hat d - d^{gt}|$$
+
+**Default gains:** `box = 7.5`, `cls = 0.5`, `dfl = 1.5`. In YOLO26 the `dfl` gain scales the L1 term [verified, default.yaml]. Leave them at the defaults.
+
+**ProgLoss** blends the two heads with a weight that changes each epoch [paper summary, not verbatim]:
+$$\mathcal{L}_{total} = a(t)\,\mathcal{L}_{o2m} + \big(1-a(t)\big)\,\mathcal{L}_{o2o},\qquad a(t) = \max\!\Big(1-\tfrac{t}{\max(E-1,1)},\,0\Big)(a_0 - a_1) + a_1$$
+- The weights go from (0.8, 0.2) at the start to (0.1, 0.9) at the end, where $t$ is the current epoch and $E$ the total number of epochs.
+- In plain words: learn from the generous one-to-many signal early, then hand over to the NMS-free head.
+
+### 4.3 Why this suits our problem
+
+- **Soft targets and the CIoU-heavy alignment** reward boxes that fit the crown. Crown position drives everything we build on (3D placement, neighbour radius, palm matching across surveys).
+- **Two independent class probabilities** mean a box can score low on both classes. Those are the low-confidence palms worth a field check.
+
+### 4.4 The optimiser
+
+Leave `optimizer=auto` and **record what it picked from the training log**.
+- The ultralytics option list includes `MuSGD` [verified, default.yaml].
+- The paper describes MuSGD as a weighted mix of the Muon update (whose step is orthogonalised with Newton–Schulz iterations) and the plain SGD update, with SGD alone for 1-D parameters. The mixing weights saved in the released checkpoints are about 0.45–0.50 for Muon and 0.50–0.60 for SGD [paper summary]. No closed-form formula was in the text we read, so don't present one.
+- Plain SGD with momentum, which is the fallback either way:
+  $$m_{t} = \mu\, m_{t-1} + \nabla_\theta \mathcal{L},\qquad \theta_{t} = \theta_{t-1} - \eta_t\,(m_t + \lambda\theta_{t-1})$$
+- Default values: `lr0 = 0.01`, `lrf = 0.01` (final LR = lr0 × lrf), `momentum = 0.937`, `weight_decay = 0.0005`, `warmup_epochs = 3` [verified, default.yaml].
+
+## 5. Training recipe (M1)
+
+### 5.1 Splits: freeze them before the first training run (spine AD-8)
+
+| Split | Tiles | Used for |
+|---|---|---|
+| train | official train (1,128) | weights |
+| val | official val (106) | early stopping, choosing the confidence threshold |
+| **demo** | about 9–12 tiles **from the official test split**, picked to contain ganoderma | the live demo block, and the source of simulated field checks |
+| **eval** | official test minus the demo tiles (about 106) | **the only score we show** |
+
+Demo tiles are kept out of eval because v1 trains on their field labels (section 7). If they stayed in eval, v1's score would be inflated. Write the tile IDs to `ml/splits.json` and commit it.
+
+### 5.2 Command
+
+```python
+from ultralytics import YOLO
+model = YOLO("yolo26n.pt")            # falls back to "yolo11n.pt"
+model.train(
+    data="ml/ganoloop.yaml",          # 2 classes, paths from splits.json
+    imgsz=640,                        # tiles are already 640: no resizing, so the 0.0408 m/px scale is kept
+    epochs=80, patience=20,           # stop early if val stops improving
+    batch=32,                         # use 16 if GPU memory runs out
+    flipud=0.5, fliplr=0.5,           # top-down drone view, so vertical flips are valid
+    seed=0, deterministic=True,
+    project="models", name="v0",
+)
+```
+- Leave every other setting at its default.
+- `degrees` stays 0: rotating an image also makes its axis-aligned boxes too large.
+- Mosaic stays on (`mosaic=1.0`, switched off for the last 10 epochs).
+
+**Class imbalance.** If ganoderma recall on val stays under about 0.6 after the first run, **oversample** the tiles that contain ganoderma by listing them two or three times in the train image list. That needs no code change. [ASSUMPTION: the ultralytics detection loss has no per-class weight setting. Check before choosing a different fix.]
+
+**Compute.**
+- On a free Colab or Kaggle T4, 1,128 tiles × 80 epochs at 640 should take well under an hour [from memory, not timed].
+- On the demo laptop's CPU, detection is about 40 ms per tile with ONNX at 640 [verified, YOLO26 docs, Xeon CPU]. Expect a few hundred ms per tile with plain PyTorch.
+
+### 5.3 Detecting on the demo block
+
+- If the demo block is several tiles stitched together into one image, run `predict` with `imgsz` equal to the stitched size (for example 1920 for 3 × 3 tiles). Don't resize it down to 640. The network has no fixed input size, so keeping the pixel scale keeps crowns at the size it was trained on.
+- Or run tile by tile, offset each tile's boxes by its position, and merge.
+- Use the default one-to-many head with NMS (`iou = 0.5` at prediction time [verified, default.yaml comment]). The NMS-free head (`nms=False`) also works and gives at most 300 boxes [verified, docs]. Pick one and use it everywhere.
+- The output is written as `detections.json`, with class names mapped to the app's labels: `ganoderma_affected_palm` → `ganoderma`, `survey_negative_normal_palm` → `healthy`.
+
+## 6. How we score it, and what we show
+
+All scores are on **eval tiles only**, using `model.val(split=...)`, and saved to `models/<v>/metrics.json`.
+
+- **A detection counts as correct** (true positive) if its box overlaps an unmatched ground-truth crown of the same class with IoU ≥ 0.5.
+- **Precision and recall for the ganoderma class:**
+  $$P = \frac{TP}{TP+FP},\qquad R = \frac{TP}{TP+FN}$$
+- **AP50:** the area under the precision–recall curve for the class, as the confidence threshold sweeps from 1 to 0. Ultralytics interpolates it at 101 recall points [from memory]. **mAP50** averages AP50 over both classes. **mAP50-95** averages it over IoU thresholds 0.50, 0.55, …, 0.95.
+
+**What goes on the slide:** ganoderma recall, ganoderma precision, ganoderma AP50, and mAP50 alongside.
+- The 69–74% in the literature is **classification accuracy** on other datasets [research doc]. It is a different metric, so show our number next to it and say so out loud.
+
+**Picking the confidence threshold (`MIN_CONF`).**
+- Missing an infected palm costs far more than one wasted field visit.
+- So choose the threshold on **val** as the highest one that still gives **ganoderma recall ≥ 0.80**, and accept the lower precision. [ASSUMPTION: 0.80 is our target, not an industry figure.]
+- This is the core argument for the loop: **the field check removes false positives, so we can afford to run the detector for high recall.** Without the loop, the same threshold would just send gangs to too many healthy palms.
+
+## 7. Retraining from field checks (one demonstrated cycle)
+
+```mermaid
+flowchart LR
+  V0["v0 detects demo block"] --> FLAG["suspected palms → work order"]
+  FLAG --> FC["field check:<br/>infected / not_infected + severity"]
+  FC --> EXP["label export<br/>(YOLO .txt per demo tile)"]
+  EXP --> FT["fine-tune v0 → v1<br/>train + exported labels"]
+  FT --> SCORE["score v1 on the same eval tiles"]
+  SCORE --> SWAP["activate v1 (spine AD-7)<br/>re-survey the block (AD-12)"]
+```
+
+**1. Turning field checks into labels.**
+- For every demo tile with at least one field check, write one YOLO label file. Each line is the class followed by the normalised box centre $(x_c, y_c)$ and size $(w, h)$, each divided by 640.
+- Class rule:
+  - field result `infected` → `1`
+  - field result `not_infected` → `0`
+  - **palm not checked → its current AI class**, kept only if its confidence is at least `MIN_CONF`.
+- **Every crown in a tile must have a label.** YOLO treats any crown without a label as background, which would teach the model to ignore real palms.
+
+**2. Simulated field checks in the demo.** The "gang's" answers come from the dataset's own labels for the demo tiles. The pitch has to say so.
+
+**3. The fine-tune.**
+- Start from v0's weights. Train on **the original train set plus the exported tiles**, so the model doesn't forget what it learned. The new tiles can be listed 3× to give them weight.
+- A short run: `epochs = 10–15` and `lr0 = 0.001` (a tenth of the default), so it adjusts the model instead of resetting it. [ASSUMPTION: about 5–10 min on a T4. Too long for live on a CPU, which is why the pre-run v1 exists (spine AD-7).]
+
+**4. What to claim, honestly.**
+- **Do show:** labels that came from the field went into training, the model version changed, and the palm's status and map updated. Also show v0 next to v1 on the **eval** tiles, *whatever the numbers are*.
+- **Don't claim:** that one cycle of around 10 tiles measurably improves the model in general. It may not move the eval score. Better results *on the demo tiles* don't count either, because v1 was trained on them.
+- **The claim that holds:** *each cycle adds verified local labels, the exact data public datasets are missing*. Improvement over many cycles is roadmap.
+
+## 8. Rules elsewhere in the app that depend on this model
+
+**Neighbour risk (spine AD-10).** Distance between palms in metres:
+$$d_{ij} = g\sqrt{(c_{x,i}-c_{x,j})^2 + (c_{y,i}-c_{y,j})^2}$$
+- $g = 0.0408$ m/px.
+- A palm is at risk if $d_{ij} \le R$ to any suspected or confirmed palm $j$. $R$ is about 9 m, one palm spacing [ASSUMPTION: check against crown spacing measured on the tiles].
+
+**Re-survey matching (spine AD-12).** Each new detection matches the nearest existing palm when $d \le R/2$ (about 4.5 m, roughly 110 px). Match greedily by distance, so each palm is used at most once. A full optimal matching (Hungarian algorithm) isn't needed at about 7 palms per tile.
+
+**Severity is never predicted.** The model outputs only the two classes. Severity comes only from the field check (spine INV-1).
+
+## 9. Open items for M1
+
+- [ ] Confirm `yolo26n.pt` loads in the installed ultralytics. If not, switch to `yolo11n.pt`. In that case the box loss is CIoU plus DFL instead of CIoU plus L1, and section 4.2's L1 term becomes DFL.
+- [ ] Read `loss.py` in the installed version to confirm the classification loss (BCE) and the TAL `topk`, `alpha` and `beta`. Note the values in `metrics.json`.
+- [ ] Check the dataset card and data dictionary for tile positions, which decide whether the demo block can be stitched (spine open question).
+- [ ] Measure crown size in pixels and crown spacing on 5 tiles, then set `R` and update section 8.
+- [ ] After v0 is trained: fill `metrics.json`, pick `MIN_CONF` on val, and send the numbers to M4 for the slide.
+
+## Sources
+
+- [Ultralytics YOLO26 docs](https://docs.ultralytics.com/models/yolo26/): architecture summary, model sizes, CPU speeds, the two heads.
+- [Jocher et al., "Ultralytics YOLO26: Unified Real-Time End-to-End Vision Models", arXiv:2606.03748](https://arxiv.org/abs/2606.03748): DFL replaced by L1, dual-head TAL, ProgLoss, STAL, MuSGD.
+- [ultralytics `default.yaml`](https://raw.githubusercontent.com/ultralytics/ultralytics/main/ultralytics/cfg/default.yaml): default hyperparameters and loss gains.
+- [ultralytics `tal.py`](https://raw.githubusercontent.com/ultralytics/ultralytics/main/ultralytics/utils/tal.py): the alignment metric, target normalisation, STAL stride clamp.
+- [Ultralytics loss reference](https://docs.ultralytics.com/reference/utils/loss): CIoU plus DFL, or L1 when `reg_max ≤ 1`.
+- [Mendeley dataset s23jvbpnr3 v2](https://data.mendeley.com/datasets/s23jvbpnr3): licence, classes, counts, splits, GSD.
+- [Research doc](../research-ganoderma-closed-loop/research-ganoderma-closed-loop.md): the 69–74% accuracy figures from the literature.

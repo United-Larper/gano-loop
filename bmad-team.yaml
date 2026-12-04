@@ -1,0 +1,73 @@
+# GanoLoop: BMad team setup
+#
+# HOW TO USE: open this folder in your coding agent (Claude Code, opencode, ...) and say:
+#   "Set me up from bmad-team.yaml"
+# YAML doesn't run on its own. Your agent reads this file and runs the steps for you.
+# After setup, every BMad agent automatically loads the build plan and architecture spine
+# (via _bmad/custom/rules.toml), so you don't have to read them first.
+
+project: GanoLoop
+event: ATOX x TAMAPUSC Malaysia AI Hackathon 2026 (5-6 Dec, submission Sun 6 Dec 12:00)
+
+requires:
+  - git
+  - node        # for npx
+  - uv          # BMad's scripts run through uv
+
+install:
+  - name: BMad core tools (the bmad helper, facilitation, party mode, review)
+    run: npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools --skill '*' -y
+  - name: BMad Method (Amelia, Sofia, Winston, Mary, John, Sally)
+    run: npx skills add bmad-code-org/BMAD-METHOD/skills/method --skill '*' -y
+  - name: Creative Intelligence Suite v6 (Victor, for pitch strategy). Optional; skip it if the install fails
+    run: npx skills add bmad-code-org/bmad-module-creative-intelligence-suite/skills --skill '*' -y
+  - name: BMad setup (creates _bmad/ and keeps the team files already in _bmad/custom/)
+    ask_agent: "run bmad setup"
+    note: accept the defaults; personal answers go to *.user.toml files, which git ignores
+
+verify:
+  - ask_agent: "hey amelia, what's on the board that I can claim?"
+    expect: she answers from the build plan and the ticket board without being pointed to them
+
+# Everyone below is available to everyone on the team. "good_for" is only a hint.
+# Call an agent by name ("hey Sally, ...") or by its skill (/bmad-agent-ux-designer).
+# Every agent already knows the build plan and spine (see _bmad/custom/rules.toml).
+agents:
+  bmad_method:                       # BMad Method v7
+    - { name: Mary,    skill: bmad-agent-analyst,     good_for: "market and competitor research, business analysis" }
+    - { name: John,    skill: bmad-agent-pm,          good_for: "product requirements, PRDs, the pitch's problem statement" }
+    - { name: Sofia,   skill: bmad-agent-po,          good_for: "tickets, the board, re-planning a change" }
+    - { name: Sally,   skill: bmad-agent-ux-designer, good_for: "screens, UX flows, design direction" }
+    - { name: Winston, skill: bmad-agent-architect,   good_for: "architecture questions; data-format changes go through the spine owner" }
+    - { name: Amelia,  skill: bmad-agent-dev,         good_for: "building a ticket, code review, walking through a change" }
+  creative_intelligence_suite:       # CIS v6 (optional install)
+    - { name: Victor,     skill: bmad-cis-agent-innovation-strategist,   good_for: "pitch strategy, positioning, judge Q&A" }
+    - { name: Carson,     skill: bmad-cis-agent-brainstorming-coach,     good_for: "brainstorming sessions" }
+    - { name: Dr. Quinn,  skill: bmad-cis-agent-creative-problem-solver, good_for: "getting unstuck on a hard problem" }
+    - { name: Maya,       skill: bmad-cis-agent-design-thinking-coach,   good_for: "user empathy, design thinking" }
+    - { name: Caravaggio, skill: bmad-cis-agent-presentation-master,     good_for: "slides and visual storytelling" }
+    - { name: Sophia,     skill: bmad-cis-agent-storyteller,             good_for: "the pitch narrative" }   # not Sofia (tickets)
+
+tools:                               # skills you can run directly, no agent needed
+  bmad:                      what should I do next, or any BMad question
+  bmad-party-mode:           several agents discuss one question together
+  bmad-brainstorming:        a guided brainstorm
+  bmad-forge-idea:           pressure-test a half-formed idea
+  bmad-advanced-elicitation: push a draft harder (pre-mortem, red team, ...)
+  bmad-deep-recon:           cited research (web, competitors, codebase)
+  bmad-build:                build one ticket end to end
+  bmad-code-review:          parallel reviewers on a diff or PR
+  bmad-walkthrough:          step-by-step tour of a change
+  bmad-review:               review a document
+  bmad-qa-generate-e2e-tests: tests for a working feature
+
+read_first:   # agents load the first two automatically; skim them yourself once
+  - _bmad-output/plan-ganoloop-build.md
+  - _bmad-output/arch-spine-ganoloop/arch-spine-ganoloop.md
+  - _bmad-output/tickets-draft-ganoloop.md
+
+working_rules:
+  - Claim only tickets whose blockers are closed. One in-progress ticket per person.
+  - Stuck for more than 30 minutes? Comment, unassign yourself, set the ticket back to ready.
+  - Don't change backend/contracts.py or frontend/src/types.ts after Fri 12:00. Ask the spine owner.
+  - Never put made-up coordinates or scores on screen.

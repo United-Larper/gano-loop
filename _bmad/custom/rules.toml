@@ -1,0 +1,15 @@
+# Team rule: every BMad agent (Amelia, Sofia, Winston, Victor, ...) loads the GanoLoop
+# build plan and architecture spine when it starts, so nobody drifts from them.
+[[rules]]
+id = "ganoloop-context"
+match = ["bmad-agent-*", "bmad-cis-agent-*"]
+surface = "agent"
+
+[rules.agent]
+persistent_facts = [
+  "Project: GanoLoop, built for the ATOX x TAMAPUSC Malaysia AI Hackathon, 5-6 Dec 2026. The build plan sets scope and timeline; on technical points the architecture spine wins.",
+  "Before suggesting work, check the ticket board: _bmad-output/tickets-draft-ganoloop.md (until the tickets move to GitHub Issues). Only claim tickets whose blockers are closed, and keep one in progress per person.",
+  "On demand: the model, its maths and retraining are in _bmad-output/arch-spine-ganoloop/model-ganoloop-detector.md; the problem and pitch in _bmad-output/brief-ganoderma-loop/brief-ganoderma-loop.md; the evidence and competitor check in _bmad-output/research-ganoderma-closed-loop/research-ganoderma-closed-loop.md.",
+  "file:_bmad-output/plan-ganoloop-build.md",
+  "file:_bmad-output/arch-spine-ganoloop/arch-spine-ganoloop.md",
+]

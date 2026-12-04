@@ -1,0 +1,8 @@
+[core.knowledge_sources.hackathon-handbook]
+kind = "url"
+target = "https://docs.google.com/document/d/1iKdtKvoFrPp-v3g_BHJo2OUX6JHjNYobfdNjrZmxyeA/export?format=txt"
+scope = ["atox x tamapusc malaysia ai hackathon 2026 handbook: tracks (hi3d special track), judging rubric, timeline, submission rules"]
+mode = "active"
+
+[core]
+project_name = "gano-loop"
