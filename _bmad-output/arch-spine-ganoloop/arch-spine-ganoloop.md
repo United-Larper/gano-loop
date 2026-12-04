@@ -205,6 +205,7 @@ The model itself (architecture, loss maths, training recipe, scoring, retraining
 | Severity | `mild`, `moderate`, `severe`, or null. Set only by a field check |
 | Status colours | healthy `#3a7d44`, at_risk `#e0a100`, suspected `#d9480f`, confirmed `#a61e1e`, cleared `#6c8ebf`. All taken from `status.ts`. [ASSUMPTION: M2 can retune the palette as long as every view reads it from `status.ts`] |
 | Coordinates | Image pixels, top-left origin (AD-5); metres only inside `coords.ts` |
+| Tiles | Every detection and palm carries `tile_id` (its source tile) and `tile_xy` (that tile's top-left corner in block pixels), so the label export writes one YOLO file per tile. Agreed with the spine owner, Fri 4 Dec |
 | API | Every route under `/api`. Errors use FastAPI's default `{"detail": ...}` with a 4xx code. The frontend shows `detail` as a toast |
 | Config | Every tunable lives in `backend/config.py` (`MIN_CONF`, `NEIGHBOUR_RADIUS_M`, `ACTIVE_MODEL`, paths). No magic numbers anywhere else |
 | Files | Python `snake_case.py`; React components `PascalCase.tsx`; one component per file |

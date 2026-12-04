@@ -12,3 +12,12 @@ skills-lock.json
 # Research working files (the finished research doc is kept)
 _bmad-output/research-ganoderma-closed-loop/digests/
 _bmad-output/research-ganoderma-closed-loop/claims.md
+
+# App
+.venv/
+__pycache__/
+.pytest_cache/
+data/ganoloop.db
+data/cache/
+frontend/node_modules/
+frontend/dist/
