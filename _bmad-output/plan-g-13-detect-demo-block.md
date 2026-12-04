@@ -50,6 +50,21 @@ Decisions and changes will be appended here as the work proceeds.
 - `python ml/stitch_demo.py` → block + layout written; 9 tiles at 3×3, row-major, sorted order.
 - Real v0 run on the demo block (this laptop, CPU, torch 2.15.0+cpu): **6.8 s including model load, 52 palms (43 healthy, 9 ganoderma)**; second call 0.8 s with the model cached. Well inside the 30 s budget — posted on issue #14.
 
+## Review Triage Log
+
+Quick lens via subagent, 2026-12-04. Verdict: fix-first → all patches applied, suite re-run 39/39.
+
+| Sev | Finding | Resolution |
+|---|---|---|
+| Medium | Cache write not atomic / not failure-isolated: a read-only dir or mid-write crash kills a successful detect, a partial write leaves corrupt fallback JSON. | **Patched** — write to `.json.tmp` then `os.replace`, wrapped in `try/except OSError`. |
+| Medium | Cache keyed by image sha only: same bytes re-detected under another model version (post-retrain swap) or another block id overwrite it; a fallback reader could serve a stale `model_version`/wrong `block_id`. | **Deferred to G-14** — the spine (AD-2) pins the filename to `<image_sha>.json`, so the fix belongs to the reader: G-14 must validate `block_id` and `model_version` inside the cached JSON before trusting it (noted in `detect()`'s docstring and the PR body). |
+| Low | `_sha` defined twice in the test file. | **Patched** — duplicate removed. |
+| Low | `image == "A01.jpg"` only tested the outside-`data/` fallback branch. | **Patched** — the real-block test now asserts `image == "blocks/A01.jpg"`. |
+| Low | Tile-grid test recomputed the implementation's own `// 640` formula (self-referential). | **Patched** — now asserts containment in a 640-multiple cell independently. |
+| Low | `stitch_demo.py` used list order, not sorted; a regenerated unsorted splits.json would silently change the layout. | **Patched** — `enumerate(sorted(demo))`; verified byte-identical re-stitch. |
+| Low | `_models` could serve stale weights if a retrain overwrote a version dir in place. | **Documented** — retrains write a new version dir (G-19), never overwrite; comment in `detect.py`. |
+| Low | `Image.open().size` ignores EXIF orientation while ultralytics applies it; an EXIF-rotated upload (G-14) would report transposed `image_size`. | **Patched** — size read via `ImageOps.exif_transpose`. |
+
 ## Verification
 
 **Commands:**

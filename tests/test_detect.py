@@ -44,16 +44,12 @@ def test_returns_contract_with_cache(tmp_path):
     dets = _detect(tmp_path)
     assert isinstance(dets, Detections)
     assert (dets.block_id, dets.model_version, dets.gsd_m) == ("A01", "v0", config.GSD_M)
+    # tmp_path is outside data/: the name-only fallback branch; the real
+    # blocks/ path is covered by test_real_demo_block_detections below
     assert dets.image_size == (1920, 1920) and dets.image == "A01.jpg"
     assert dets.geotransform is None and dets.crs is None  # AD-13: never derived
     cache = config.CACHE_DIR / f"{_sha(img)}.json"
     assert Detections.model_validate_json(cache.read_text()) == dets
-
-
-def _sha(path):
-    import hashlib
-
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 @pytest.mark.skipif(not V0.exists(), reason="models/v0/weights.pt not present")
@@ -62,9 +58,13 @@ def test_conf_floor_and_tile_grid(tmp_path):
     for d in dets.detections:
         assert d.conf >= config.MIN_CONF
         assert d.cls in ("healthy", "ganoderma")
-        row, col = int(d.cy // 640), int(d.cx // 640)
-        assert d.tile_id == f"A01_r{row}c{col}"
-        assert list(d.tile_xy) == [col * 640, row * 640]
+        # independent of _tile's formula: the tile is the 640-px cell holding
+        # the palm's centre, on a grid of multiples of 640 within the image
+        tx, ty = d.tile_xy
+        assert tx % 640 == 0 and ty % 640 == 0
+        assert 0 <= tx <= 1920 - 640 and 0 <= ty <= 1920 - 640
+        assert tx <= d.cx < tx + 640 and ty <= d.cy < ty + 640
+        assert d.tile_id == f"A01_r{ty // 640}c{tx // 640}"
         assert d.bbox[0] <= d.cx <= d.bbox[2] and d.bbox[1] <= d.cy <= d.bbox[3]
 
 
@@ -93,6 +93,7 @@ def test_unknown_model_version_refused(tmp_path):
 def test_real_demo_block_detections():
     dets = detect.detect(DEMO_BLOCK, "v0")
     assert isinstance(dets, Detections)
+    assert dets.image == "blocks/A01.jpg"  # the path G-14's fallback reader consumes
     assert dets.image_size == (1920, 1920)
     assert len(dets.detections) > 0
     assert {d.tile_id for d in dets.detections} <= set(json.loads(

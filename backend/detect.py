@@ -1,6 +1,7 @@
 """Detection behind one function (spine AD-2). Owner: M1, implemented in G-13."""
 import hashlib
 import json
+import os
 from pathlib import Path
 
 from backend import config
@@ -15,7 +16,10 @@ CLASS_NAMES = {
     "healthy": "healthy",
     "survey_negative_normal_palm": "healthy",
 }
-_models: dict[str, object] = {}  # loaded once per version: loading takes seconds on CPU
+# loaded once per version: loading takes seconds on CPU. Retrains write a NEW
+# version dir (G-19, like models/v1), never overwrite one in place, so the
+# cache never serves stale weights.
+_models: dict[str, object] = {}
 
 
 def _load(model_version: str):
@@ -60,12 +64,15 @@ def detect(image_path: Path, model_version: str) -> Detections:
     Boxes are in the block image's pixels. Each detection carries the tile it
     falls in (`tile_id`, `tile_xy`). Detections below config.MIN_CONF are dropped.
     The result is also written to data/cache/<image_sha>.json, the fallback
-    when detection fails or runs too slowly at demo time.
+    when detection fails or runs too slowly at demo time. G-14's reader must
+    validate block_id and model_version inside that JSON before trusting it.
     """
     image_path = Path(image_path)
-    from PIL import Image  # pillow ships with ultralytics
+    from PIL import Image, ImageOps  # pillow ships with ultralytics
 
-    width, height = Image.open(image_path).size
+    # exif_transpose: ultralytics applies EXIF orientation to what it predicts,
+    # so image_size must be the oriented size or boxes and size disagree
+    width, height = ImageOps.exif_transpose(Image.open(image_path)).size
     model = _load(model_version)
     # §5.3: predict at the image's own size, rounded up to the network's stride
     # of 32 -- never downscaled to 640, so crowns keep their trained pixel scale
@@ -98,5 +105,11 @@ def detect(image_path: Path, model_version: str) -> Detections:
         "detections": detections,
     })
     config.CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    (config.CACHE_DIR / f"{_sha256(image_path)}.json").write_text(dets.model_dump_json(by_alias=True))
+    cache_file = config.CACHE_DIR / f"{_sha256(image_path)}.json"
+    try:  # the cache is a fallback (AD-2): never a reason to fail a detection
+        tmp = cache_file.with_suffix(".json.tmp")
+        tmp.write_text(dets.model_dump_json(by_alias=True))
+        os.replace(tmp, cache_file)  # atomic: no partial file is ever left behind
+    except OSError:
+        pass
     return dets

@@ -2,7 +2,7 @@
 
     python ml/stitch_demo.py    # from the repo root; needs data/yolo/ from convert_coco.py
 
-Lays the demo tiles from ml/splits.json 3x3, in sorted order, row-major, into
+Lays the demo tiles from ml/splits.json 3x3, sorted, row-major, into
 data/blocks/A01.jpg (1920x1920, the fixture's shape) and writes
 data/blocks/A01.tiles.json, which detect() reads to name each palm's source
 tile. The dataset withholds tile positions, so the arrangement is ours; the
@@ -30,7 +30,8 @@ def main() -> None:
 
     canvas = Image.new("RGB", (TILE * GRID, TILE * GRID))
     layout = {}
-    for i, tile_id in enumerate(demo):
+    # sorted(): the layout is reproducible even if splits.json is ever regenerated
+    for i, tile_id in enumerate(sorted(demo)):
         row, col = divmod(i, GRID)
         x, y = col * TILE, row * TILE
         canvas.paste(Image.open(src / f"{tile_id}.png"), (x, y))
