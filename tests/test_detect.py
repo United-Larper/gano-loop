@@ -105,5 +105,5 @@ def test_real_demo_block_detections():
     assert dets.image_size == (1920, 1920)
     assert len(dets.detections) > 0
     assert {d.tile_id for d in dets.detections} <= set(json.loads(
-        (config.BLOCKS_DIR / "A01.tiles.json").read_text()))
+        (config.BLOCKS_DIR / "A01.tiles.json").read_text())["tiles"])
 

@@ -34,7 +34,8 @@ def _load(model_version: str):
     return _models[model_version]
 
 
-def _sha256(path: Path) -> str:
+def sha256(path: Path) -> str:
+    """The cache key and the layout guard: one hash of the image bytes."""
     digest = hashlib.sha256()
     with open(path, "rb") as f:
         while chunk := f.read(1 << 20):
@@ -43,11 +44,19 @@ def _sha256(path: Path) -> str:
 
 
 def _layout_for(image_path: Path) -> dict[str, list[int]]:
-    """tile_id -> [x, y]: the stitched block's tile layout, when it exists."""
+    """tile_id -> [x, y]: the stitched block's tile layout, when it applies.
+
+    A layout file that records `image_sha256` applies only to the image it was
+    stitched from: a different photo saved under the same block id gets no
+    layout and falls back to grid naming (PR #36 review, carried to G-14).
+    """
     layout_file = image_path.with_name(image_path.stem + ".tiles.json")
-    if layout_file.exists():
-        return json.loads(layout_file.read_text())
-    return {}
+    if not layout_file.exists():
+        return {}
+    data = json.loads(layout_file.read_text())
+    if "image_sha256" in data:
+        return data["tiles"] if data["image_sha256"] == sha256(image_path) else {}
+    return data  # old flat format, no sha recorded
 
 
 def _tile(block_id: str, cx: float, cy: float, layout: dict[str, list[int]]) -> tuple[str, tuple[int, int]]:
@@ -106,7 +115,7 @@ def detect(image_path: Path, model_version: str) -> Detections:
         "model_version": model_version, "geotransform": None, "crs": None,  # AD-13: never derived
         "detections": detections,
     })
-    cache_file = config.CACHE_DIR / f"{_sha256(image_path)}.json"
+    cache_file = config.CACHE_DIR / f"{sha256(image_path)}.json"
     tmp = cache_file.with_suffix(".json.tmp")
     try:  # the cache is a fallback (AD-2): never a reason to fail a detection
         config.CACHE_DIR.mkdir(parents=True, exist_ok=True)

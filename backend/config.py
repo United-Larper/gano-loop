@@ -15,6 +15,8 @@ GSD_M = 0.0408  # the dataset's ground sample distance; every block this weekend
 NEIGHBOUR_RADIUS_M = 9.0  # about one palm spacing; confirm against measured crown spacing
 ACTIVE_MODEL = "v0"  # start-of-demo model; the app switches it after a retrain
 TILE_PX = 640  # dataset tiles are 640 x 640 px
+BLOCK_ID_MAX_LEN = 32  # block ids become filenames and URL parts
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # a block photo is a few MB; anything huge is refused, not buffered
 
 for _d in (DATA_DIR, CACHE_DIR, BLOCKS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
