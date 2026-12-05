@@ -137,7 +137,7 @@ def test_work_order_rejected_writes_nothing(palm_ids, block_id, code):
 
 
 def _set(palm_id, status, severity=None):
-    with store.connect() as conn:  # stands in for G-11's apply_field_check
+    with store.connect() as conn:  # sets a state directly, including one apply_field_check never writes
         conn.execute("UPDATE palms SET status = ?, severity = ? WHERE id = ?", (status, severity, palm_id))
 
 
@@ -174,3 +174,68 @@ def test_healthy_palm_on_a_work_order_keeps_its_order_and_no_action():
     p8 = next(p for p in c.get("/api/blocks/A01/palms").json() if p["id"] == "A01-P0008")
     assert p8["action"] is None
     assert p8["events"][-1]["detail"] == "WO-001 -> Gang A (Mandor Ali)"
+
+
+def _check(client, palm_id, result, severity=None, wo="WO-001"):
+    return client.post("/api/field-checks", json={"palm_id": palm_id, "work_order_id": wo,
+                                                  "result": result, "severity": severity})
+
+
+def _palm(palm_id):
+    return next(p for p in store.list_palms("A01") if p.id == palm_id)
+
+
+def test_not_infected_clears_and_frees_its_neighbour():
+    store.import_survey(_fixture())
+    c = TestClient(app)
+    _send(c, ["A01-P0030", "A01-P0009"])
+    r = _check(c, "A01-P0030", "not_infected")
+    assert r.status_code == 201, r.text
+    fc = r.json()
+    assert (fc["id"], fc["checked_by"], fc["severity"]) == ("FC-0001", "Gang A (Mandor Ali)", None)
+    p30, p29 = _palm("A01-P0030"), _palm("A01-P0029")
+    assert (p30.status, p30.severity, p30.action) == ("cleared", None, "Clear and keep in the next survey")
+    assert (p30.events[-1].type, p30.events[-1].detail) == (
+        "field_check", "FC-0001 WO-001 Gang A (Mandor Ali): not infected -> cleared")
+    # P0029 was at risk only because of P0030
+    assert p29.status == "healthy"
+    assert p29.events[-1].detail == "healthy: rule: no infected palm within 9 m"
+
+
+def test_infected_confirms_with_severity_and_keeps_neighbour_at_risk():
+    store.import_survey(_fixture())
+    c = TestClient(app)
+    _send(c, ["A01-P0019"])
+    assert _check(c, "A01-P0019", "infected", "severe").status_code == 201
+    p19 = _palm("A01-P0019")
+    assert (p19.status, p19.severity, p19.action) == ("confirmed", "severe", "Mark for sanitation at replanting")
+    assert p19.events[-1].detail == "FC-0001 WO-001 Gang A (Mandor Ali): infected, severe -> confirmed"
+    assert _palm("A01-P0013").status == "at_risk"  # a confirmed palm still puts its neighbours at risk
+
+
+def test_check_again_latest_wins():
+    store.import_survey(_fixture())
+    c = TestClient(app)
+    _send(c, ["A01-P0009"])
+    _check(c, "A01-P0009", "infected", "mild")
+    assert _check(c, "A01-P0009", "not_infected").json()["id"] == "FC-0002"
+    p9 = _palm("A01-P0009")
+    assert (p9.status, p9.severity) == ("cleared", None)
+    assert {_palm("A01-P0008").status, _palm("A01-P0015").status} == {"healthy"}
+
+
+@pytest.mark.parametrize("palm_id,result,severity,wo,code", [
+    ("A01-P0010", "not_infected", None, "WO-001", 400),  # palm not on this work order
+    ("A01-P0009", "not_infected", None, "WO-999", 400),  # unknown work order
+    ("A01-P0009", "infected", None, "WO-001", 422),  # infected needs a severity
+    ("A01-P0009", "not_infected", "mild", "WO-001", 422),  # severity only with infected
+])
+def test_field_check_rejected_writes_nothing(palm_id, result, severity, wo, code):
+    store.import_survey(_fixture())
+    c = TestClient(app)
+    _send(c, ["A01-P0009"])
+    before = _statuses("A01")
+    assert _check(c, palm_id, result, severity, wo).status_code == code
+    assert _statuses("A01") == before
+    with store.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM field_checks").fetchone()[0] == 0

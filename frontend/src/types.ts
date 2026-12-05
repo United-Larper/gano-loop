@@ -82,13 +82,16 @@ export interface NewWorkOrder {
   gang: string
 }
 
-export interface FieldCheck {
-  id: string
+export interface NewFieldCheck {
   palm_id: string
   work_order_id: string
   result: FieldResult
-  severity: Severity | null
-  checked_by: string
+  severity: Severity | null // required when infected, null when not_infected
+}
+
+export interface FieldCheck extends NewFieldCheck {
+  id: string
+  checked_by: string // the work order's gang, set by the server
   checked_at: Iso8601
 }
 

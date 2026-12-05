@@ -95,20 +95,24 @@ class NewWorkOrder(_Model):
     gang: str = Field(min_length=1)
 
 
-class FieldCheck(_Model):
-    id: str  # FC-0001
+class NewFieldCheck(_Model):
+    """POST /api/field-checks body: the server assigns id, checked_by (the order's gang) and checked_at."""
     palm_id: str
     work_order_id: str
     result: FieldResult
     severity: Optional[Severity] = None
-    checked_by: str
-    checked_at: AwareDatetime  # ISO-8601 with an offset; write UTC
 
     @model_validator(mode="after")
     def _severity_matches_result(self):
         if (self.result == "infected") != (self.severity is not None):
             raise ValueError("severity is required when infected and must be null when not_infected")
         return self
+
+
+class FieldCheck(NewFieldCheck):
+    id: str  # FC-0001
+    checked_by: str
+    checked_at: AwareDatetime  # ISO-8601 with an offset; write UTC
 
 
 class Metrics(_Model):

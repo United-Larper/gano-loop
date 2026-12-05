@@ -118,7 +118,8 @@ export default function ActionPlan({ blockId }: { blockId: string }) {
       )}
       {created && (
         <p role="status">
-          {created.id} created: {created.palm_ids.length} palms to {created.gang}.
+          {created.id} created: {created.palm_ids.length} palms to {created.gang}.{' '}
+          <a href={`/field/${created.id}`}>Open the field check page</a>
         </p>
       )}
       {error && <p role="alert" style={{ color: STATUS_COLOURS.confirmed }}>{error}</p>}
@@ -134,7 +135,7 @@ export default function ActionPlan({ blockId }: { blockId: string }) {
                   <Dot p={p} />
                   <strong>{p.id}</strong>
                   <span>
-                    on {o?.wo} · {o?.gang}
+                    on <a href={`/field/${o?.wo}`}>{o?.wo}</a> · {o?.gang}
                   </span>
                   <span>{reason(p)}</span>
                 </li>

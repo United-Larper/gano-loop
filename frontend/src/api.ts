@@ -1,5 +1,5 @@
 // Fetch wrappers for /api. A failed call throws an Error carrying the server's `detail`.
-import type { NewWorkOrder, Palm, WorkOrder } from './types'
+import type { FieldCheck, NewFieldCheck, NewWorkOrder, Palm, WorkOrder } from './types'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(`/api${path}`, init)
@@ -10,9 +10,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const getPalms = (blockId: string) => request<Palm[]>(`/blocks/${blockId}/palms`)
 
-export const createWorkOrder = (wo: NewWorkOrder) =>
-  request<WorkOrder>('/work-orders', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(wo),
-  })
+const post = <T>(path: string, body: unknown) =>
+  request<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+export const createWorkOrder = (wo: NewWorkOrder) => post<WorkOrder>('/work-orders', wo)
+
+export const getWorkOrder = (id: string) => request<WorkOrder>(`/work-orders/${encodeURIComponent(id)}`)
+
+export const createFieldCheck = (fc: NewFieldCheck) => post<FieldCheck>('/field-checks', fc)

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from backend import config
-from backend.contracts import Block, Detections, NewWorkOrder, Palm, WorkOrder
+from backend.contracts import Block, Detections, FieldCheck, NewFieldCheck, NewWorkOrder, Palm, WorkOrder
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blocks (
@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS work_orders (
 CREATE TABLE IF NOT EXISTS work_order_palms (
   work_order_id TEXT NOT NULL REFERENCES work_orders, palm_id TEXT NOT NULL REFERENCES palms,
   PRIMARY KEY (work_order_id, palm_id));
+CREATE TABLE IF NOT EXISTS field_checks (
+  id TEXT PRIMARY KEY, palm_id TEXT NOT NULL REFERENCES palms,
+  work_order_id TEXT NOT NULL REFERENCES work_orders, result TEXT NOT NULL, severity TEXT,
+  checked_by TEXT NOT NULL, checked_at TEXT NOT NULL);
 """
 
 
@@ -190,6 +194,37 @@ def get_work_order(wo_id: str) -> WorkOrder | None:
             "SELECT palm_id FROM work_order_palms WHERE work_order_id = ? ORDER BY rowid", (wo_id,))]
         return WorkOrder(id=r["id"], block_id=r["block_id"], palm_ids=palm_ids, gang=r["gang"],
                          status=r["status"], created_at=r["created_at"])
+    finally:
+        conn.close()
+
+
+def apply_field_check(new: NewFieldCheck) -> FieldCheck:
+    """A gang's answer for one palm on its work order: confirmed with a severity, or cleared (AD-4, INV-1).
+
+    A palm can be checked again, to correct a mis-tap: the latest check wins.
+    """
+    conn = connect()
+    try:
+        with conn:
+            # take the write lock before counting: two gangs answering at once must not share an FC id
+            conn.execute("BEGIN IMMEDIATE")
+            wo = conn.execute("SELECT * FROM work_orders WHERE id = ?", (new.work_order_id,)).fetchone()
+            if wo is None:
+                raise ValueError(f"work order {new.work_order_id} not found")
+            if not conn.execute("SELECT 1 FROM work_order_palms WHERE work_order_id = ? AND palm_id = ?",
+                                (new.work_order_id, new.palm_id)).fetchone():
+                raise ValueError(f"palm {new.palm_id} is not on {new.work_order_id}")
+            n = conn.execute("SELECT COUNT(*) FROM field_checks").fetchone()[0] + 1  # checks are never deleted
+            at = _now()
+            fc = FieldCheck(id=f"FC-{n:04d}", checked_by=wo["gang"], checked_at=at, **new.model_dump())
+            conn.execute("INSERT INTO field_checks VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         (fc.id, fc.palm_id, fc.work_order_id, fc.result, fc.severity, fc.checked_by, at))
+            status = "confirmed" if fc.result == "infected" else "cleared"
+            conn.execute("UPDATE palms SET status = ?, severity = ? WHERE id = ?", (status, fc.severity, fc.palm_id))
+            answer = f"infected, {fc.severity}" if fc.severity else "not infected"
+            _event(conn, fc.palm_id, "field_check", f"{fc.id} {fc.work_order_id} {fc.checked_by}: {answer} -> {status}")
+            _apply_neighbour_rule(conn, wo["block_id"])
+        return fc
     finally:
         conn.close()
 
