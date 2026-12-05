@@ -61,3 +61,12 @@ def test_refuses_while_another_retrain_runs(dirs):
         with pytest.raises(RuntimeError, match="already running"):
             retrain.retrain("v0", labels)
     assert not retrain._running.locked()
+
+
+def test_fit_t_takes_the_median_of_the_plateau():
+    # cost r·FN + FP with r = 10: a cliff at 0.05 (FP 40), a flat floor 0.08-0.12, misses climbing after
+    curve = [(0.05, 0, 40), (0.06, 0, 25), (0.07, 1, 14), (0.08, 1, 10), (0.09, 1, 10), (0.10, 1, 10),
+             (0.11, 1, 10), (0.12, 1, 10), (0.13, 2, 9), (0.14, 3, 8)]
+    assert retrain.fit_t(curve, 10) == 0.10
+    assert retrain.fit_t(curve, 10) == retrain.fit_t(list(curve), 10)  # same input, same T
+    assert retrain.fit_t(curve, 0.5) == 0.14  # misses cheaper than visits: the highest T wins

@@ -12,6 +12,14 @@ FRONTEND_DIST = ROOT / "frontend" / "dist"
 MIN_CONF = 0.25  # detections below this are dropped; fixed before v0 trained, checked on val (models/v0/metrics.json)
 NMS_IOU = 0.5  # NMS suppression IoU; the same value in detect() and every scoring run (model doc §5.3)
 NMS_AGNOSTIC = True  # NMS across classes: a crown gets one class, never a healthy and a ganoderma box (model doc §5.3)
+# How a crown's class is chosen (model doc §9). "argmax": the higher score wins (the NMS above). "cost": ganoderma when
+# its own score >= the version's t_ganoderma, fitted on val by COST_RATIO. After switching, run
+# `python ml/rescore.py <v> "..."` per version so metrics.json's `metrics` shows the live rule (both are in metrics_by_rule).
+# Don't switch to "cost" for a version fine-tuned on field checks (v1): its T is fitted on val, which is not the estate
+# it learned, and on eval it cost 10 more false alarms for 1 more palm. Measured in model doc §9.3.
+DECISION_RULE = "argmax"
+COST_RATIO = 10  # one missed infected palm = this many wasted field visits. Placeholder until M4 sources a figure
+CROWN_SCORE_FLOOR = 0.01  # "cost" predicts down to this, so a crown called healthy still shows its ganoderma score
 GSD_M = 0.0408  # the dataset's ground sample distance; every block this weekend is the demo block
 NEIGHBOUR_RADIUS_M = 9.0  # about one palm spacing; confirm against measured crown spacing
 ACTIVE_MODEL = "v0"  # start-of-demo model; the app switches it after a retrain

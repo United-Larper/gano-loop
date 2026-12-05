@@ -28,7 +28,7 @@ def _already_imported(block_id: str) -> str:
 
 def _cached_detections(path: Path) -> Detections | None:
     """The AD-2 fallback: this image's cached detections, or None when unusable."""
-    cache_file = config.CACHE_DIR / f"{detect.sha256(path)}.json"
+    cache_file = detect.cache_path(path)
     if not cache_file.exists():
         return None
     try:

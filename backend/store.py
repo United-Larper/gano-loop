@@ -93,7 +93,9 @@ def _import(conn, dets: Detections) -> int:
     for d in dets.detections:
         seq += 1
         pid = f"{b}-P{seq:04d}"
-        status = "suspected" if d.cls == "ganoderma" and d.conf >= config.MIN_CONF else "healthy"
+        # trusts cls: detect() already applied MIN_CONF, and under the cost rule a ganoderma crown's own
+        # score can sit below MIN_CONF (model doc §9.4)
+        status = "suspected" if d.cls == "ganoderma" else "healthy"
         conn.execute(
             "INSERT INTO palms VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
             (pid, b, seq, d.cx, d.cy, json.dumps(d.bbox), d.tile_id, json.dumps(d.tile_xy),

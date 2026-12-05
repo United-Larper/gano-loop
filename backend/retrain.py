@@ -5,6 +5,7 @@ Ultralytics is imported inside the functions so the app can import this module c
 import json
 import os
 import shutil
+import statistics
 import threading
 import time
 from datetime import datetime, timezone
@@ -149,16 +150,22 @@ def score(weights: Path, version: str, out: Path, train_info: dict) -> dict:
     at_op = model.val(split="test", conf=MIN_CONF, **common).box  # only detections the app would keep
     op_row = ganoderma_row(at_op)
     # with every detection >= MIN_CONF, the curves at px = 0 hold recall and precision over all of them
-    metrics = {
+    argmax = {
         "ganoderma_recall": round(float(at_op.r_curve[op_row][0]), 4),
         "ganoderma_precision": round(float(at_op.p_curve[op_row][0]), 4),
         "ganoderma_ap50": round(float(sweep.all_ap[ganoderma_row(sweep), 0]), 4),
         "map50": round(float(sweep.map50), 4),
     }
+    cost_metrics, cost_info = cost_rule(model, argmax)
+    by_rule = {"argmax": argmax, "cost": {**cost_metrics, "ap50_map50": "threshold-free, from val(): same as argmax"}}
+    metrics = argmax if config.DECISION_RULE == "argmax" else cost_metrics
     record = {
         "version": version,
         "weights": f"models/{version}/weights.pt",
         "metrics": metrics,
+        "decision_rule": config.DECISION_RULE,
+        "metrics_by_rule": by_rule,
+        **cost_info,
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         # extra keys, ignored by contracts.ModelVersion
         "scored_on": "eval",
@@ -176,4 +183,84 @@ def score(weights: Path, version: str, out: Path, train_info: dict) -> dict:
     (out / "metrics.json").write_text(json.dumps(record, indent=1) + "\n")
     print(json.dumps(metrics, indent=1))
     print(f"MIN_CONF = {MIN_CONF}  (val ganoderma recall {val_recall:.3f}, target {RECALL_TARGET})")
+    print(f"cost rule: T = {cost_info['t_ganoderma']} at r = {config.COST_RATIO}: {cost_metrics}")
     return record
+
+
+T_GRID = [round(0.05 + 0.01 * k, 2) for k in range(56)]  # 0.05 .. 0.60 (model doc §9.3)
+
+
+def fit_t(curve: list[tuple[float, int, int]], r: float) -> float:
+    """The median of the grid values whose cost r·FN + FP is within 5% of the minimum (model doc §9.3)."""
+    costs = [(t, r * fn + fp) for t, fn, fp in curve]
+    low = min(c for _, c in costs)
+    return statistics.median_low([t for t, c in costs if c <= low * 1.05])
+
+
+def _gt_ganoderma(split: str, tile: str) -> list[list[float]]:
+    """Ganoderma ground-truth boxes of one 640 tile, in pixels."""
+    f = config.DATA_DIR / "yolo" / "labels" / split / f"{tile}.txt"
+    rows = [line.split() for line in f.read_text().splitlines() if line.strip()] if f.exists() else []
+    s = config.TILE_PX
+    return [[(float(x) - float(w) / 2) * s, (float(y) - float(h) / 2) * s,
+             (float(x) + float(w) / 2) * s, (float(y) + float(h) / 2) * s]
+            for c, x, y, w, h in rows if int(c) == GANODERMA]
+
+
+def _count(tiles: list[tuple[list, list]], t: float) -> tuple[int, int, int]:
+    """TP, FP, FN for ganoderma at T: IoU >= 0.5 to an unmatched ganoderma GT, highest conf first (model doc §6)."""
+    from backend.detect import _iou, crowns
+
+    tp = fp = fn = 0
+    for boxes, gt in tiles:
+        flagged = sorted((c for c in crowns(*boxes, t) if c.cls == "ganoderma"), key=lambda c: -c.conf)
+        free = list(gt)
+        for c in flagged:
+            best = max(free, key=lambda g: _iou(c.bbox, g), default=None)
+            if best is not None and _iou(c.bbox, best) >= 0.5:
+                free.remove(best)
+                tp += 1
+            else:
+                fp += 1
+        fn += len(free)
+    return tp, fp, fn
+
+
+def cost_rule(model, argmax: dict) -> tuple[dict, dict]:
+    """Fit T on val for COST_RATIO and score eval at T through detect()'s own crowns() path (model doc §9.3, §9.4).
+
+    Returns the cost rule's metrics and the extra metrics.json keys. AP50 and mAP50 are copied from the val() sweep:
+    they cover every threshold, so T doesn't change them.
+    """
+    from backend.detect import predict_boxes
+
+    def tiles(split):
+        return [(predict_boxes(model, p, config.TILE_PX), _gt_ganoderma(split, p.stem))
+                for p in sorted((config.DATA_DIR / "yolo" / "images" / split).glob("*.png"))]
+
+    val, ev = tiles("val"), tiles("eval")
+    curve = [(t, fn, fp) for t in T_GRID for _, fp, fn in [_count(val, t)]]
+
+    def at(r):
+        t = fit_t(curve, r)
+        tp, fp, fn = _count(ev, t)
+        vtp, _, vfn = _count(val, t)
+        return t, {"ganoderma_recall": round(tp / (tp + fn), 4) if tp + fn else None,
+                   "ganoderma_precision": round(tp / (tp + fp), 4) if tp + fp else None,
+                   "false_alarms": fp, "val_ganoderma_recall": round(vtp / (vtp + vfn), 4) if vtp + vfn else None}
+
+    t, live = at(config.COST_RATIO)
+    metrics = {"ganoderma_recall": live["ganoderma_recall"], "ganoderma_precision": live["ganoderma_precision"],
+               "ganoderma_ap50": argmax["ganoderma_ap50"], "map50": argmax["map50"]}
+    info = {
+        "t_ganoderma": t,
+        "cost_ratio": config.COST_RATIO,
+        "cost_rule_note": "recall and precision from crowns() at t_ganoderma; ap50 and map50 are threshold-free, from val()"
+            + ("" if (live["val_ganoderma_recall"] or 0) >= RECALL_TARGET else
+               f"; val ganoderma recall at T is {live['val_ganoderma_recall']}, under the {RECALL_TARGET} target"),
+        "cost_eval_false_alarms": live["false_alarms"],
+        "val_ganoderma_recall_at_t": live["val_ganoderma_recall"],
+        "val_cost_curve": [[t_, fn, fp, config.COST_RATIO * fn + fp] for t_, fn, fp in curve],  # T, FN, FP, cost
+        "cost_sensitivity": {str(r): {"t_ganoderma": t_, **m} for r in (2, 5, 10, 20) for t_, m in [at(r)]},
+    }
+    return metrics, info

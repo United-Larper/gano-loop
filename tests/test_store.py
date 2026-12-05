@@ -44,10 +44,11 @@ def test_fixture_import():
     assert all(p.severity is None for p in palms)
 
 
-def test_low_confidence_ganoderma_is_healthy():
-    store.import_survey(_block(_det("d1", 100, "ganoderma", config.MIN_CONF - 0.01),
+def test_low_score_ganoderma_stays_suspected():
+    # the cost rule can call a crown ganoderma at a score under MIN_CONF; the store must not undo it
+    store.import_survey(_block(_det("d1", 100, "ganoderma", 0.15),
                                _det("d2", 600, "ganoderma", config.MIN_CONF)))
-    assert _statuses("T01") == {"T01-P0001": "healthy", "T01-P0002": "suspected"}
+    assert _statuses("T01") == {"T01-P0001": "suspected", "T01-P0002": "suspected"}
 
 
 def test_exactly_at_radius_is_at_risk():
