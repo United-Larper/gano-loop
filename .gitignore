@@ -24,6 +24,7 @@ frontend/dist/
 data/mendeley/
 data/yolo/
 data/retrain/
+data/labels/
 
 # Ultralytics: training runs and the base weights it downloads
 runs/

@@ -14,3 +14,6 @@
   issue: https://github.com/United-Larper/gano-loop/issues/43
   summary: `create_work_order` counts work orders before taking the write lock, so two orders sent at the same moment can both compute the same `WO-nnn` and the second fails with a 500.
   evidence: The same race G-11's review found in `apply_field_check`, which now runs `BEGIN IMMEDIATE`. It's older than G-11 (G-08). One manager screen sends the orders, so it's rare.
+- source_plan: `_bmad-output/plan-gh-19-g18-label-export.md`
+  summary: The label export deletes and rewrites `data/labels/` without waiting for a running retrain, so an export during `retrain.stage()` can delete a file mid-copy or mix old and new labels.
+  evidence: `retrain()` globs `labels_dir` and then copies each file; `export_labels()` ignores `retrain._running`. Reachable only once G-20 adds the retrain button. Fix in G-20: export inside the retrain lock, or export into a per-version folder.
