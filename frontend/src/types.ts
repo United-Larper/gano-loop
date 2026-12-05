@@ -108,3 +108,16 @@ export interface ModelVersion {
   metrics: Metrics
   created_at: Iso8601
 }
+
+export type TwinState = 'generating' | 'ready' | 'fallback'
+export type TwinSource = 'live' | 'cached' | 'bundled'
+export interface NewTwinJob { palm_id: string }
+export interface TwinJob {
+  id: string
+  palm_id: string
+  state: TwinState
+  source: TwinSource | null
+  model_url: string | null
+  detail: string | null
+  started_at: Iso8601
+}

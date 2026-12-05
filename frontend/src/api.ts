@@ -18,3 +18,6 @@ export const createWorkOrder = (wo: NewWorkOrder) => post<WorkOrder>('/work-orde
 export const getWorkOrder = (id: string) => request<WorkOrder>(`/work-orders/${encodeURIComponent(id)}`)
 
 export const createFieldCheck = (fc: NewFieldCheck) => post<FieldCheck>('/field-checks', fc)
+
+export const createTwin = (palmId: string) => post<import('./types').TwinJob>('/twins', { palm_id: palmId })
+export const getTwin = (id: string) => request<import('./types').TwinJob>(`/twins/${encodeURIComponent(id)}`)
