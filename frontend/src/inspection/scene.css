@@ -19,13 +19,26 @@
   translate: 0 -50%;
   margin-inline-start: .75rem;
   padding: .3rem .6rem;
-  border-inline-start: 3px solid #d9480f;
+  border: 1px solid #9ba6a0;
   border-radius: .35rem;
   background: #ffffffe6;
   color: #20392b;
   font: .85rem system-ui;
   white-space: nowrap;
   pointer-events: none;
+}
+/* A dot on the hotspot itself, so the label reads as pinned to that part of the palm. */
+.inspect-hotspot::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -.95rem;
+  inset-block-start: 50%;
+  width: .5rem;
+  height: .5rem;
+  translate: 0 -50%;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #d9480f;
 }
 .inspect-hint {
   position: absolute;
