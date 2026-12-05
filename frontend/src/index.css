@@ -1,3 +1,58 @@
 body {
   margin: 0;
 }
+
+.app-work-orders, .estate-heading, .estate-noise, .estate-actions { padding-inline: 1.5rem; }
+.estate { position: relative; }
+.estate-tools { position: absolute; inset-block-start: 1rem; inset-inline-end: 1rem; z-index: 1; }
+.estate-tools-trigger {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  margin-inline-start: auto;
+  border: 1px solid #85978a;
+  border-radius: .65rem;
+  background: #fff;
+  color: #20392b;
+  cursor: pointer;
+  font-size: 1.5rem;
+  list-style: none;
+}
+.estate-tools-trigger::-webkit-details-marker { display: none; }
+.estate-tools-trigger:focus-visible { outline: 3px solid #325e38; outline-offset: 3px; }
+.estate-tools:not([open]) > .estate-tools-panel { display: none; }
+.estate-tools-panel {
+  width: min(44rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 5rem);
+  margin-block-start: .5rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding-block: .75rem;
+  border: 1px solid #9ba6a0;
+  border-radius: .75rem;
+  background: #fff;
+  box-shadow: 0 .5rem 1.5rem #15271f36;
+}
+.estate-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding-block: .6rem; }
+.estate-heading h1, .estate-heading h2, .estate-heading p { margin: 0; }
+.estate-heading h1 { font-size: 1.25rem; }
+.estate-heading h2 { font-size: 1rem; }
+.estate-heading p { color: #445643; }
+.estate-legend { display: flex; flex-wrap: wrap; gap: .9rem; font-size: .9rem; }
+.estate-legend span { display: inline-flex; align-items: center; gap: .35rem; }
+.estate-legend i { width: .8rem; height: .8rem; border: 1px solid #66727a; border-radius: .2rem; }
+.estate-controls { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.estate-controls input { min-height: 44px; accent-color: #325e38; }
+.estate-noise fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .75rem; flex: 1 1 330px; min-width: 0; margin: 0; border: 1px solid #9ba6a0; border-radius: .5rem; }
+.estate-noise label { display: grid; grid-template-columns: 1fr auto; margin-top: .4rem; }
+.estate-noise input { grid-column: 1 / -1; width: 100%; margin: 0; }
+.estate-actions { margin-top: 1rem; }
+.estate-settings summary { cursor: pointer; align-content: center; min-height: 44px; width: fit-content; margin: 0 1.5rem .5rem; padding-inline: .65rem; border: 1px solid #9ba6a0; border-radius: .5rem; }
+.estate-settings summary:focus-visible { outline: 3px solid #325e38; outline-offset: 3px; }
+.estate-controls button { min-height: 44px; font: inherit; }
+.estate-controls :focus-visible { outline: 3px solid #325e38; outline-offset: 3px; }
+.estate-canvas { position: relative; height: 100dvh; background: #75bbf3; overflow: hidden; }
+.estate-loading { padding: 1rem; }

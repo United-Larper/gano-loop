@@ -4,7 +4,8 @@ These Hi3D exports are temporary assets for developing the estate scene.
 
 | Asset | Geometry check |
 | --- | --- |
-| `healthy.glb` | Three spatially separate palm groups in one GLB mesh. Extract one palm and its associated loose geometry before using it as the asset for a single detection. About 1.89 million triangles. |
+| `healthy.glb` | Original Hi3D export with three separate palms in one GLB mesh. About 1.89 million triangles. |
+| `healthy-single.glb` | The middle palm from the healthy export, with its embedded color texture and about 138,000 triangles. Used for close-up palms in the estate view. |
 | `yellowing.glb` | One main palm with smaller disconnected geometry. About 311,000 triangles. |
 | `wilted.glb` | One main palm with smaller disconnected geometry. Placeholder for the collapsed variant in G-04. About 296,000 triangles. |
 
