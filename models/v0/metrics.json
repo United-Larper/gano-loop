@@ -36,6 +36,395 @@
  },
  "ultralytics": "8.4.226",
  "torch": "2.14.1+cu130",
- "rescore_note": "re-scored 2026-12-05: NMS now runs across classes (config.NMS_AGNOSTIC) in detect() and every val(), so a crown gets one class; before, the model could keep a healthy and a ganoderma box on one crown. GPU, torch 2.14.1+cu130, ultralytics 8.4.226 | earlier: re-scored 2026-12-05: scorer now runs val() with rect=False, at the 640 input detect() uses; ultralytics' default rect batching letterboxed tiles to 672 and lifted borderline ganoderma boxes over MIN_CONF (recall 1.00 at 672 vs 0.82 at 640). GPU, torch 2.14.1+cu130, ultralytics 8.4.226 | earlier: re-scored 2026-12-04 after NMS IoU unified at config.NMS_IOU = 0.5 in detect() and every val() run (model doc 5.3, PR #36 review); training fields are from the original CUDA run, scoring re-ran on CPU torch 2.15.0+cpu, ultralytics 8.4.226",
- "nms_agnostic": true
+ "rescore_note": "re-scored 2026-12-05: G-27: cost-rule T fitted on val (r = config.COST_RATIO), both rules' metrics recorded; argmax scoring unchanged | earlier: re-scored 2026-12-05: NMS now runs across classes (config.NMS_AGNOSTIC) in detect() and every val(), so a crown gets one class; before, the model could keep a healthy and a ganoderma box on one crown. GPU, torch 2.14.1+cu130, ultralytics 8.4.226 | earlier: re-scored 2026-12-05: scorer now runs val() with rect=False, at the 640 input detect() uses; ultralytics' default rect batching letterboxed tiles to 672 and lifted borderline ganoderma boxes over MIN_CONF (recall 1.00 at 672 vs 0.82 at 640). GPU, torch 2.14.1+cu130, ultralytics 8.4.226 | earlier: re-scored 2026-12-04 after NMS IoU unified at config.NMS_IOU = 0.5 in detect() and every val() run (model doc 5.3, PR #36 review); training fields are from the original CUDA run, scoring re-ran on CPU torch 2.15.0+cpu, ultralytics 8.4.226",
+ "nms_agnostic": true,
+ "decision_rule": "argmax",
+ "metrics_by_rule": {
+  "argmax": {
+   "ganoderma_recall": 0.7647,
+   "ganoderma_precision": 0.9512,
+   "ganoderma_ap50": 0.7535,
+   "map50": 0.8242
+  },
+  "cost": {
+   "ganoderma_recall": 0.9216,
+   "ganoderma_precision": 0.9038,
+   "ganoderma_ap50": 0.7535,
+   "map50": 0.8242,
+   "ap50_map50": "threshold-free, from val(): same as argmax"
+  }
+ },
+ "t_ganoderma": 0.07,
+ "cost_ratio": 10,
+ "cost_rule_note": "recall and precision from crowns() at t_ganoderma; ap50 and map50 are threshold-free, from val()",
+ "cost_eval_false_alarms": 5,
+ "val_ganoderma_recall_at_t": 0.9032,
+ "val_cost_curve": [
+  [
+   0.05,
+   6,
+   15,
+   75
+  ],
+  [
+   0.06,
+   6,
+   14,
+   74
+  ],
+  [
+   0.07,
+   6,
+   12,
+   72
+  ],
+  [
+   0.08,
+   6,
+   12,
+   72
+  ],
+  [
+   0.09,
+   6,
+   12,
+   72
+  ],
+  [
+   0.1,
+   6,
+   12,
+   72
+  ],
+  [
+   0.11,
+   8,
+   11,
+   91
+  ],
+  [
+   0.12,
+   8,
+   11,
+   91
+  ],
+  [
+   0.13,
+   8,
+   10,
+   90
+  ],
+  [
+   0.14,
+   8,
+   10,
+   90
+  ],
+  [
+   0.15,
+   8,
+   9,
+   89
+  ],
+  [
+   0.16,
+   8,
+   9,
+   89
+  ],
+  [
+   0.17,
+   8,
+   9,
+   89
+  ],
+  [
+   0.18,
+   8,
+   9,
+   89
+  ],
+  [
+   0.19,
+   8,
+   9,
+   89
+  ],
+  [
+   0.2,
+   8,
+   9,
+   89
+  ],
+  [
+   0.21,
+   8,
+   9,
+   89
+  ],
+  [
+   0.22,
+   8,
+   8,
+   88
+  ],
+  [
+   0.23,
+   8,
+   8,
+   88
+  ],
+  [
+   0.24,
+   8,
+   8,
+   88
+  ],
+  [
+   0.25,
+   9,
+   8,
+   98
+  ],
+  [
+   0.26,
+   9,
+   8,
+   98
+  ],
+  [
+   0.27,
+   9,
+   7,
+   97
+  ],
+  [
+   0.28,
+   9,
+   7,
+   97
+  ],
+  [
+   0.29,
+   9,
+   6,
+   96
+  ],
+  [
+   0.3,
+   10,
+   5,
+   105
+  ],
+  [
+   0.31,
+   10,
+   5,
+   105
+  ],
+  [
+   0.32,
+   10,
+   4,
+   104
+  ],
+  [
+   0.33,
+   10,
+   4,
+   104
+  ],
+  [
+   0.34,
+   10,
+   4,
+   104
+  ],
+  [
+   0.35,
+   10,
+   3,
+   103
+  ],
+  [
+   0.36,
+   10,
+   3,
+   103
+  ],
+  [
+   0.37,
+   10,
+   2,
+   102
+  ],
+  [
+   0.38,
+   10,
+   2,
+   102
+  ],
+  [
+   0.39,
+   10,
+   2,
+   102
+  ],
+  [
+   0.4,
+   10,
+   2,
+   102
+  ],
+  [
+   0.41,
+   11,
+   2,
+   112
+  ],
+  [
+   0.42,
+   11,
+   2,
+   112
+  ],
+  [
+   0.43,
+   11,
+   2,
+   112
+  ],
+  [
+   0.44,
+   11,
+   2,
+   112
+  ],
+  [
+   0.45,
+   11,
+   2,
+   112
+  ],
+  [
+   0.46,
+   11,
+   2,
+   112
+  ],
+  [
+   0.47,
+   11,
+   2,
+   112
+  ],
+  [
+   0.48,
+   11,
+   2,
+   112
+  ],
+  [
+   0.49,
+   11,
+   2,
+   112
+  ],
+  [
+   0.5,
+   11,
+   2,
+   112
+  ],
+  [
+   0.51,
+   13,
+   2,
+   132
+  ],
+  [
+   0.52,
+   14,
+   1,
+   141
+  ],
+  [
+   0.53,
+   14,
+   1,
+   141
+  ],
+  [
+   0.54,
+   14,
+   1,
+   141
+  ],
+  [
+   0.55,
+   15,
+   1,
+   151
+  ],
+  [
+   0.56,
+   15,
+   1,
+   151
+  ],
+  [
+   0.57,
+   15,
+   1,
+   151
+  ],
+  [
+   0.58,
+   15,
+   1,
+   151
+  ],
+  [
+   0.59,
+   16,
+   1,
+   161
+  ],
+  [
+   0.6,
+   16,
+   1,
+   161
+  ]
+ ],
+ "cost_sensitivity": {
+  "2": {
+   "t_ganoderma": 0.37,
+   "ganoderma_recall": 0.7647,
+   "ganoderma_precision": 0.975,
+   "false_alarms": 1,
+   "val_ganoderma_recall": 0.8387
+  },
+  "5": {
+   "t_ganoderma": 0.08,
+   "ganoderma_recall": 0.9216,
+   "ganoderma_precision": 0.9038,
+   "false_alarms": 5,
+   "val_ganoderma_recall": 0.9032
+  },
+  "10": {
+   "t_ganoderma": 0.07,
+   "ganoderma_recall": 0.9216,
+   "ganoderma_precision": 0.9038,
+   "false_alarms": 5,
+   "val_ganoderma_recall": 0.9032
+  },
+  "20": {
+   "t_ganoderma": 0.07,
+   "ganoderma_recall": 0.9216,
+   "ganoderma_precision": 0.9038,
+   "false_alarms": 5,
+   "val_ganoderma_recall": 0.9032
+  }
+ }
 }

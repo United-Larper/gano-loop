@@ -123,3 +123,58 @@ def test_one_class_per_crown():
     ds = detect.detect(DEMO_BLOCK, "v1").detections
     assert not [(a.det_id, b.det_id) for i, a in enumerate(ds) for b in ds[i + 1:]
                 if a.cls != b.cls and _iou(a.bbox, b.bbox) > config.NMS_IOU]
+
+
+# G-27: the cost rule (model doc §9)
+G, H = detect.GANODERMA, detect.HEALTHY
+CROWN = [100.0, 100.0, 300.0, 300.0]
+
+
+def test_two_classes_on_one_crown_follow_t():
+    boxes = [CROWN, [105.0, 100.0, 305.0, 300.0]], [0.745, 0.259], [H, G]
+    (c,) = detect.crowns(*boxes, 0.20)
+    assert (c.cls, c.conf, c.s_g, c.s_h, c.bbox) == ("ganoderma", 0.259, 0.259, 0.745, CROWN)
+    (c,) = detect.crowns(*boxes, 0.30)
+    assert (c.cls, c.conf) == ("healthy", 0.745)
+
+
+def test_one_class_only_and_separate_crowns():
+    (c,) = detect.crowns([CROWN], [0.8], [H], 0.2)
+    assert (c.cls, c.s_g) == ("healthy", 0.0)
+    cs = detect.crowns([CROWN, [400.0, 100.0, 600.0, 300.0]], [0.8, 0.6], [H, G], 0.2)
+    assert [c.cls for c in cs] == ["healthy", "ganoderma"]
+
+
+def test_crown_under_min_conf_is_dropped():
+    assert detect.crowns([CROWN, CROWN], [config.MIN_CONF - 0.01, 0.1], [H, G], 0.05) == []
+
+
+def test_cost_rule_without_t_refused(tmp_path, monkeypatch):
+    (tmp_path / "v7").mkdir()
+    (tmp_path / "v7" / "metrics.json").write_text("{}")
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
+    with pytest.raises(ValueError, match="v7 has no t_ganoderma"):
+        detect.t_ganoderma("v7")
+
+
+V1 = config.MODELS_DIR / "v1"
+EVAL_TILE = config.DATA_DIR / "yolo" / "images" / "eval" / "P6G_T000073.png"
+
+
+@pytest.mark.skipif(not (EVAL_TILE.exists() and (V1 / "metrics.json").exists()
+                         and "t_ganoderma" in (V1 / "metrics.json").read_text()),
+                    reason="needs eval tile P6G_T000073 and models/v1 rescored with t_ganoderma")
+def test_detect_and_scorer_agree_under_cost(monkeypatch):
+    monkeypatch.setattr(config, "DECISION_RULE", "cost")
+    t = detect.t_ganoderma("v1")
+    ds = detect.detect(EVAL_TILE, "v1").detections
+    scorer = detect.crowns(*detect.predict_boxes(detect._load("v1"), EVAL_TILE, config.TILE_PX), t)
+    assert [(d.bbox, d.cls) for d in ds] == [(tuple(c.bbox), c.cls) for c in scorer]
+    assert ds
+
+
+def test_cache_file_is_per_rule(tmp_path, monkeypatch):
+    img = _block_image(tmp_path / "A01.jpg")
+    assert detect.cache_path(img).name == f"{_sha(img)}.json"  # argmax keeps the name G-14's fallback reads
+    monkeypatch.setattr(config, "DECISION_RULE", "cost")
+    assert detect.cache_path(img).name == f"{_sha(img)}.cost.json"
