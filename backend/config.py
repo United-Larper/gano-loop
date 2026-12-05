@@ -7,6 +7,7 @@ DB_PATH = DATA_DIR / "ganoloop.db"
 CACHE_DIR = DATA_DIR / "cache"
 BLOCKS_DIR = DATA_DIR / "blocks"
 MODELS_DIR = ROOT / "models"
+LABELS_DIR = DATA_DIR / "labels"  # the label export's output, retrain()'s labels_dir (model doc §7.1)
 FRONTEND_DIST = ROOT / "frontend" / "dist"
 
 MIN_CONF = 0.25  # detections below this are dropped; fixed before v0 trained, checked on val (models/v0/metrics.json)
