@@ -1,0 +1,29 @@
+{
+  "default": {
+    "front": {
+      "imageUrl": null,
+      "labels": [
+        { "text": "Yellowing fronds", "x": 0.34, "y": 0.26 },
+        { "text": "Bracket fungus at the trunk base", "x": 0.52, "y": 0.84 }
+      ]
+    },
+    "right": {
+      "imageUrl": null,
+      "labels": [
+        { "text": "Skirt of collapsed fronds", "x": 0.46, "y": 0.54 }
+      ]
+    },
+    "back": {
+      "imageUrl": null,
+      "labels": [
+        { "text": "Yellowing fronds", "x": 0.58, "y": 0.3 }
+      ]
+    },
+    "left": {
+      "imageUrl": null,
+      "labels": [
+        { "text": "Several unopened spear leaves", "x": 0.5, "y": 0.34 }
+      ]
+    }
+  }
+}
