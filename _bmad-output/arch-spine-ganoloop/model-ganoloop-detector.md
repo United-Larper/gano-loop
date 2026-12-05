@@ -275,7 +275,7 @@ $$d_{ij} = g\sqrt{(c_{x,i}-c_{x,j})^2 + (c_{y,i}-c_{y,j})^2}$$
 
 ## 9. Planned: a cost-aware ganoderma decision per crown
 
-**Status:** design only, for the ticket that builds it. Until that ticket lands, the live rule is §5.3's: one class per crown, the higher score wins.
+**Status:** built in G-27 behind `config.DECISION_RULE`. The live rule stays §5.3's (`"argmax"`): one class per crown, the higher score wins. See §9.3 "Measured" for why.
 
 ### 9.1 Why
 
@@ -307,6 +307,17 @@ Write $r = c_{FN}/c_{FP}$: how many wasted field visits one missed infected palm
 5. Write `t_ganoderma`, `cost_ratio`, `decision_rule` and a summary of the val cost curve into the version's `metrics.json`.
 
 **$T$ is refit for every version.** v0 hedges, with weak second ganoderma boxes, while v1 commits, so their scores sit in different places. `detect()` reads the active version's `t_ganoderma` from its `metrics.json`, never from `config.py`. $r$ is a tunable in `config.py`; $T$ is a fitted value that lives with the weights (spine AD-7). `ml/rescore.py` fits $T$ for v0 and v1 without retraining.
+
+**Measured (G-27, eval, 51 infected palms, $r = 10$):**
+
+| | T | Recall: argmax → cost | False alarms: argmax → cost |
+|---|---|---|---|
+| v0 | 0.07 | 0.76 → 0.92 (39 → 47) | 2 → 5 |
+| v1 | 0.05 | 0.96 → 0.98 (49 → 50) | 3 → 13 |
+
+- **v0:** the rule does its job: 8 more infected palms for 3 more field visits.
+- **v1:** T from val doesn't transfer. v1 was fine-tuned on demo tiles from the eval area, so on eval every infected palm scores $s_g \ge 0.33$. Val is other blocks, where 4 of 62 infected palms still score $s_g$ 0.02–0.06, and $r = 10$ pulls T down to catch them. On eval that only flags healthy palms with $s_g$ 0.05–0.28. Resampling val tiles still picks 0.05 in 201 of 300 runs: it is the distribution shift, not sampling luck.
+- **Rule:** a T fitted on val is valid only for a version that hasn't trained on the estate it is used on. After a field-check fine-tune, T must come from held-out field checks of that estate (roadmap). Until then that version runs `"argmax"`.
 
 **The value of $r$ is unsourced.** The research doc has industry losses (about RM1.5bn a year, and 20–60% FFB loss at 14% infection) but no cost per missed palm or per field visit. [ASSUMPTION: $r = 10$ as a placeholder.] Report $T$, eval recall, eval precision and false alarms per 51 palms for $r \in \{2, 5, 10, 20\}$, so the slide can show the trade-off whatever $r$ M4 sources.
 

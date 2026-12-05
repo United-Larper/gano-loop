@@ -15,6 +15,8 @@ NMS_AGNOSTIC = True  # NMS across classes: a crown gets one class, never a healt
 # How a crown's class is chosen (model doc §9). "argmax": the higher score wins (the NMS above). "cost": ganoderma when
 # its own score >= the version's t_ganoderma, fitted on val by COST_RATIO. After switching, run
 # `python ml/rescore.py <v> "..."` per version so metrics.json's `metrics` shows the live rule (both are in metrics_by_rule).
+# Don't switch to "cost" for a version fine-tuned on field checks (v1): its T is fitted on val, which is not the estate
+# it learned, and on eval it cost 10 more false alarms for 1 more palm. Measured in model doc §9.3.
 DECISION_RULE = "argmax"
 COST_RATIO = 10  # one missed infected palm = this many wasted field visits. Placeholder until M4 sources a figure
 CROWN_SCORE_FLOOR = 0.01  # "cost" predicts down to this, so a crown called healthy still shows its ganoderma score
