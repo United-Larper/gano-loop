@@ -25,6 +25,8 @@ data/mendeley/
 data/yolo/
 data/retrain/
 data/labels/
+# Hi3D twin downloads. `git add -f data/twins/first-success.glb` ships the fallback model to the demo laptop
+data/twins/
 
 # Ultralytics: training runs and the base weights it downloads
 runs/

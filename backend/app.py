@@ -8,8 +8,8 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend import config, detect, labels, store
-from backend.contracts import Block, Detections, FieldCheck, NewFieldCheck, NewWorkOrder, Palm, WorkOrder
+from backend import config, detect, labels, store, twins
+from backend.contracts import Block, Detections, FieldCheck, NewFieldCheck, NewTwinJob, NewWorkOrder, Palm, TwinJob, WorkOrder
 
 logger = logging.getLogger(__name__)
 
@@ -175,6 +175,36 @@ def post_field_check(new: NewFieldCheck) -> FieldCheck:
 def export_labels() -> dict:
     """Write field checks out as YOLO labels, one file per demo tile, for retrain() (model doc §7.1)."""
     return labels.export_labels(config.LABELS_DIR)
+
+
+@app.post("/api/twins", status_code=202)
+def post_twin(new: NewTwinJob) -> TwinJob:
+    return twins.create(new.palm_id)
+
+
+@app.get("/api/twins/fallback.glb")
+def get_twin_fallback() -> FileResponse:
+    path = config.TWINS_DIR / "first-success.glb"
+    if not path.is_file():
+        raise HTTPException(404, "No cached twin available")
+    return FileResponse(path, media_type="model/gltf-binary")
+
+
+@app.get("/api/twins/{job_id}")
+def get_twin(job_id: str) -> TwinJob:
+    job = twins.get(job_id)
+    if job is None:
+        raise HTTPException(404, "Twin job not found")
+    return job
+
+
+@app.get("/api/twins/{job_id}/model.glb")
+def get_twin_model(job_id: str) -> FileResponse:
+    job = twins.get(job_id)
+    path = config.TWINS_DIR / f"{job_id}.glb"
+    if job is None or job.state != "ready" or not path.is_file():
+        raise HTTPException(404, "Twin model not found")
+    return FileResponse(path, media_type="model/gltf-binary")
 
 
 # API routes go above this line: the static mount at "/" catches everything else.

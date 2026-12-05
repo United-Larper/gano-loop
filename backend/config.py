@@ -35,3 +35,12 @@ MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # a block photo is a few MB; anything huge 
 
 for _d in (DATA_DIR, CACHE_DIR, BLOCKS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
+
+HI3D_BASE_URL = "https://api.hitem3d.ai"
+HI3D_MODEL = "hi3dv3.0"
+HI3D_RESOLUTION = "2048quality"
+HI3D_FACE = 300000
+HI3D_POLL_S = 5
+HI3D_TIMEOUT_S = 600
+INSPECTION_DIR = DATA_DIR / "inspection"
+TWINS_DIR = DATA_DIR / "twins"

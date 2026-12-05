@@ -9,6 +9,11 @@ import { ESTATE_SIZE, NOISE_DEFAULTS, palmPositions, terrainHeight } from './est
 import type { PalmPosition, TerrainHeight } from './estate'
 import { PALM_HEIGHT, selectDetailedPalms } from './palmDetail'
 import { groundBlendMap } from './groundBlend'
+import InspectionLayer from './inspection/InspectionLayer'
+import InspectionOverlay from './inspection/InspectionOverlay'
+import { flaggedPalms } from './inspection/flagged'
+import { useInspection } from './inspection/state'
+import { useTwinJob } from './inspection/useTwinJob'
 
 const palmMaterial = new THREE.MeshLambertMaterial({ color: '#284438' })
 const trunkMaterial = new THREE.MeshLambertMaterial({ color: '#66513d' })
@@ -285,9 +290,15 @@ function EstatePalms({ heightAt, palms }: { heightAt: TerrainHeight; palms: Palm
   )
 }
 
-function EstateOrbit() {
+function EstateOrbit({ paused }: { paused: boolean }) {
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null)
   const resumeAt = useRef(0)
+  // An inspection (scenes 5-7) drives the camera; the idle orbit waits until it ends.
+  const isPaused = useRef(paused)
+  useEffect(() => {
+    isPaused.current = paused
+    if (!paused) resumeAt.current = performance.now() + ORBIT_IDLE_MS
+  }, [paused])
 
   useEffect(() => {
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -300,7 +311,7 @@ function EstateOrbit() {
       const seconds = Math.min((now - lastTick) / 1000, 0.1)
       lastTick = now
       const orbit = controls.current
-      if (!orbit || now < resumeAt.current || reducedMotion.matches || document.hidden) return
+      if (!orbit || isPaused.current || now < resumeAt.current || reducedMotion.matches || document.hidden) return
 
       offset.copy(orbit.object.position).sub(orbit.target).applyAxisAngle(vertical, seconds * 0.065)
       orbit.target.lerp(anchor, 1 - Math.exp(-seconds * 2))
@@ -313,6 +324,7 @@ function EstateOrbit() {
   return (
     <OrbitControls
       ref={controls}
+      makeDefault
       target={ESTATE_ORBIT_ANCHOR}
       maxPolarAngle={Math.PI / 2.05}
       minDistance={8}
@@ -332,21 +344,33 @@ export default function EstateScene({ children }: { children: ReactNode }) {
   const [seed, setSeed] = useState(42)
   const palms = useMemo(() => palmPositions(seed), [seed])
   const heightAt = useMemo(() => terrainHeight(hillHeight, dipDepth, seed, terrainScale), [hillHeight, dipDepth, seed, terrainScale])
+  const [inspection, dispatch] = useInspection()
+  useTwinJob(inspection, dispatch)
+  const flagged = useMemo(() => flaggedPalms(palms), [palms])
+  useEffect(() => dispatch({ type: 'reset' }), [palms, dispatch])
+  // The twin stands where its palm was, so that palm's generic model steps aside.
+  const twinIndex = inspection.twin?.index
+  const standingPalms = useMemo(() => twinIndex === undefined ? palms : palms.filter((_, index) => index !== twinIndex), [palms, twinIndex])
+  const tools = useRef<HTMLDetailsElement>(null)
   return (
     <section className="estate" aria-label="Estate view">
       <div className="estate-canvas">
         <Suspense fallback={<p className="estate-loading" role="status">Loading estate and palm models…</p>}>
-          <Canvas shadows="percentage" camera={{ position: DEFAULT_CAMERA_POSITION, fov: 45, far: 4000 }} frameloop="demand">
+          <Canvas shadows="percentage" camera={{ position: DEFAULT_CAMERA_POSITION, fov: 45, far: 4000 }} frameloop={inspection.phase === 'idle' ? 'demand' : 'always'}>
             <EstateSky />
             <EstateLighting heightAt={heightAt} palms={palms} />
             <Ground heightAt={heightAt} showElevation={showElevation} surface={surface} palms={palms} seed={seed} />
             <SpacingRings heightAt={heightAt} palms={palms} />
-            <EstatePalms key={seed} heightAt={heightAt} palms={palms} />
-            <EstateOrbit />
+            <EstatePalms key={seed} heightAt={heightAt} palms={standingPalms} />
+            <InspectionLayer state={inspection} dispatch={dispatch} flagged={flagged} palms={palms} heightAt={heightAt} />
+            <EstateOrbit paused={inspection.phase !== 'idle'} />
           </Canvas>
         </Suspense>
       </div>
-      <details className="estate-tools">
+      <InspectionOverlay state={inspection} dispatch={dispatch} flagged={flagged} onWorkOrder={() => {
+        if (tools.current) tools.current.open = true
+      }} />
+      <details ref={tools} className="estate-tools">
         <summary className="estate-tools-trigger" aria-label="Estate controls and work orders" title="Estate controls and work orders">
           <span aria-hidden="true">⚙</span>
         </summary>

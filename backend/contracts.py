@@ -128,3 +128,21 @@ class ModelVersion(_Model):
     weights: str  # models/<version>/weights.pt
     metrics: Metrics
     created_at: AwareDatetime  # ISO-8601 with an offset; write UTC
+
+
+TwinState = Literal["generating", "ready", "fallback"]
+TwinSource = Literal["live", "cached", "bundled"]
+
+
+class NewTwinJob(_Model):
+    palm_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class TwinJob(_Model):
+    id: str
+    palm_id: str
+    state: TwinState
+    source: Optional[TwinSource] = None
+    model_url: Optional[str] = None
+    detail: Optional[str] = None
+    started_at: AwareDatetime
