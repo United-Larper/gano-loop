@@ -54,7 +54,7 @@ The minimum set of rules that lets five people build GanoLoop in parallel from F
 | `backend/app.py` | Spine | HTTP routes; calls detect, store and retrain | all of the above |
 | `frontend/src/api.ts`, `status.ts` | Spine | fetch wrappers, status → colour map | the API |
 | `frontend/src/views/*` | M2 | `Block3D` and the `Map2D` fallback: pure renderers of the palm list | api, status |
-| `frontend/src/screens/*` | M3 | action plan, work orders, field check, trend | api, status |
+| `frontend/src/screens/*` | M3 | action plan (work orders by stage, one screen), field check, trend | api, status |
 | `ml/` | M1 | dataset conversion, splits, training notebook (offline, never imported by the app) | none |
 
 ```mermaid
@@ -288,8 +288,8 @@ erDiagram
 | 1 Upload | `app.py` `POST /api/blocks` | AD-1, AD-2 |
 | 2 AI census | `detect.py`, `store.import_survey` | AD-2, AD-8, INV-2 |
 | 3 3D block | `views/Block3D` (fallback `Map2D`) | AD-5, AD-6, AD-11 |
-| 4 Action plan | `screens/ActionPlan` + the treatment table in `store.py` | AD-4, AD-10, INV-4 |
-| 5 Work order | `screens/WorkOrders` | AD-4 |
+| 4 Action plan | `screens/ActionPlan` stages 1 and 3, + the treatment table in `store.py` (each palm's `action`) | AD-4, AD-10, INV-4 |
+| 5 Work order | `screens/ActionPlan` stages 1 and 2 (one screen by stage; was `screens/WorkOrders`) | AD-4 |
 | 6 Field check | `screens/FieldCheck` at `/field/:id` | AD-4, AD-9, INV-1 |
 | 7 Re-survey and trend | `resurvey` route, `screens/Trend` | AD-12 |
 | 8 Retrain | `retrain.py`, `POST /api/retrain` | AD-7, AD-8 |

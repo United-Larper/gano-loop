@@ -5,11 +5,11 @@ import sqlite3
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend import config, detect, store
-from backend.contracts import Block, Detections, NewWorkOrder, Palm, WorkOrder
+from backend.contracts import Block, Detections, FieldCheck, NewFieldCheck, NewWorkOrder, Palm, WorkOrder
 
 logger = logging.getLogger(__name__)
 
@@ -163,9 +163,22 @@ def get_work_order(wo_id: str) -> WorkOrder:
     return wo
 
 
+@app.post("/api/field-checks", status_code=201)
+def post_field_check(new: NewFieldCheck) -> FieldCheck:
+    try:
+        return store.apply_field_check(new)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 # API routes go above this line: the static mount at "/" catches everything else.
 
 if (config.FRONTEND_DIST / "index.html").exists():
+    @app.get("/field/{wo_id}", include_in_schema=False)
+    def field_page(wo_id: str) -> FileResponse:
+        # the gang's page is a client-side path; StaticFiles has no SPA fallback
+        return FileResponse(config.FRONTEND_DIST / "index.html")
+
     app.mount("/", StaticFiles(directory=config.FRONTEND_DIST, html=True), name="frontend")
 else:
     @app.get("/", response_class=HTMLResponse)
