@@ -1,5 +1,6 @@
 import ActionPlan from './screens/ActionPlan'
 import FieldCheck from './screens/FieldCheck'
+import EstateScene from './EstateScene'
 
 // Demo block until G-14's upload picks one. M2's views and the other M3 screens join here.
 const BLOCK_ID = 'A01'
@@ -16,9 +17,10 @@ function App() {
     )
   }
   return (
-    <main style={{ fontFamily: 'system-ui', padding: 24 }}>
-      <h1>GanoLoop</h1>
-      <ActionPlan blockId={BLOCK_ID} />
+    <main style={{ fontFamily: 'system-ui' }}>
+      <EstateScene>
+        <div className="app-work-orders"><ActionPlan blockId={BLOCK_ID} /></div>
+      </EstateScene>
     </main>
   )
 }
