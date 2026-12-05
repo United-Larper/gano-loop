@@ -143,3 +143,35 @@ except the manifest, no three.js.
 ## Left to the builders
 
 Animation timing, easing, exact camera paths, label wording beyond the four signs, copy and styling details.
+
+## As built (5 Dec)
+
+Built by three agents: Codex (backend), OpenCode (overlay UI), Claude (3D scenes, integration, review).
+Verified: backend `pytest` 85 passed, 1 skipped (main: 80 passed; the 4 new twin tests plus a skip that
+needs a frontend build); `npm run build` and `npm run lint` clean; a headless Chromium run clicked a flagged
+palm and went through flight, four photos, build (fallback), tour, and "Create work order" with no page errors.
+
+**To run the live Hi3D call:**
+1. Put the keys in the backend's environment: `HI3D_ACCESS_KEY` and `HI3D_SECRET_KEY` (platform.hi3d.ai console).
+2. Put four photos at `data/inspection/<palm_id>/front.jpg`, `back.jpg`, `left.jpg`, `right.jpg`
+   (or `data/inspection/default/`, used for every palm without its own folder: the simplest for the demo).
+   Palm ids are `A01-Pnnnn` from the palm's index in the estate. Formats: jpg, jpeg, png, webp, 20 MB each.
+3. One manual check outside the app: `python -m backend.hi3d data/inspection/default` saves `twin.glb`.
+4. The first live success is copied to `data/twins/first-success.glb`; every later failure shows it.
+
+**To show the team's photos in the strip** instead of scene snapshots, set `imageUrl` per view in
+`frontend/public/inspection/manifest.json` (files under `frontend/public/inspection/`). Labels per view live
+there too.
+
+**Where the build differs from the plan above:**
+- Labels in the scene (flag tags, tour hotspots) are plain DOM placed each frame, not drei `<Html>`: each
+  `<Html>` mounts its own React root, and React 19 threw `removeChild` errors when they unmounted.
+- Each photo is taken from its own stop's pose, and the capture waits for all four, so a slow frame can't
+  skip a view (seen in the headless run: one photo of four before the fix).
+- Flagged palms are a stand-in (`inspection/flagged.ts`, three palms near the centre) until Adam's scene 4.
+- `EstateScene.tsx` changes: render the layer and overlay, hide the palm the twin replaces, `makeDefault` on
+  the orbit controls, pause the idle orbit during a sequence, and render every frame only while one runs.
+
+**Open:** Hi3D's generation time is unknown until the first live call; the scan animation loops for as long
+as it takes, with a timer in the panel. The Hi3D model's scale and pivot are normalised to the palm height,
+so a model that includes ground or a base will look shorter.

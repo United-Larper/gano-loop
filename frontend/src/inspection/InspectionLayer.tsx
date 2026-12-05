@@ -1,7 +1,7 @@
-import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Dispatch, ReactNode, RefObject } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Html, useGLTF } from '@react-three/drei'
+import { useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 import type { PalmPosition, TerrainHeight } from '../estate'
 import { PALM_HEIGHT } from '../palmDetail'
@@ -39,6 +39,7 @@ const beamMaterial = new THREE.MeshBasicMaterial({ color: MARKER_COLOUR, transpa
 const hitMaterial = new THREE.MeshBasicMaterial({ visible: false })
 const scanMaterial = new THREE.MeshBasicMaterial({ color: '#7fd6ff', transparent: true, opacity: .8 })
 const photoCamera = new THREE.PerspectiveCamera(55, 4 / 3, .1, 4000)
+const point = new THREE.Vector3() // scratch for projecting labels
 
 const ease = (t: number) => {
   const x = THREE.MathUtils.clamp(t, 0, 1)
@@ -86,6 +87,46 @@ function normalized(source: THREE.Object3D, size: number, byHeight: boolean) {
   return wrapper
 }
 
+function placeLabel(element: HTMLElement, at: THREE.Vector3, camera: THREE.Camera, size: { width: number; height: number }) {
+  point.copy(at).project(camera)
+  const behind = point.z > 1
+  element.style.visibility = behind ? 'hidden' : 'visible'
+  if (!behind) element.style.transform = `translate(${(point.x + 1) / 2 * size.width}px, ${(1 - point.y) / 2 * size.height}px)`
+}
+
+type ScreenLabel = { key: string; at: THREE.Vector3; text: string; className: string; onClick?(): void }
+
+// Labels pinned to points in the scene, as plain DOM beside the canvas. drei's <Html> mounts a React root
+// per label, and React 19 errors when those roots unmount mid-render, so these are placed by hand instead.
+function ScreenLabels({ labels }: { labels: ScreenLabel[] }) {
+  const gl = useThree(three => three.gl)
+  const placed = useRef<[ScreenLabel, HTMLElement][]>([])
+  useLayoutEffect(() => {
+    const host = gl.domElement.parentElement
+    if (!host) return
+    placed.current = labels.map(label => {
+      const element = document.createElement(label.onClick ? 'button' : 'span')
+      element.className = label.className
+      element.textContent = label.text
+      element.style.visibility = 'hidden' // until the first frame places it
+      if (label.onClick && element instanceof HTMLButtonElement) {
+        element.type = 'button'
+        element.addEventListener('click', label.onClick)
+      }
+      host.appendChild(element)
+      return [label, element]
+    })
+    return () => {
+      placed.current.forEach(([, element]) => element.remove())
+      placed.current = []
+    }
+  }, [labels, gl])
+  useFrame(({ camera, size }) => {
+    for (const [label, element] of placed.current) placeLabel(element, label.at, camera, size)
+  })
+  return null
+}
+
 function FlagMarkers({ flagged, palms, heightAt, onPick }: {
   flagged: FlaggedPalm[]
   palms: PalmPosition[]
@@ -94,7 +135,17 @@ function FlagMarkers({ flagged, palms, heightAt, onPick }: {
 }) {
   const [hovered, setHovered] = useState<string | null>(null)
   useEffect(() => () => { document.body.style.cursor = '' }, [])
-  return <>{flagged.map(flag => {
+  const labels = useMemo(() => flagged.flatMap(flag => {
+    const palm = palms[flag.index]
+    return palm ? [{
+      key: flag.id,
+      at: new THREE.Vector3(palm.x, heightAt(palm.x, palm.z) + PALM_HEIGHT + 2.5, palm.z),
+      text: `Risk ${Math.round(flag.risk * 100)}% · Inspect`,
+      className: 'inspect-tag',
+      onClick: () => onPick(flag),
+    }] : []
+  }), [flagged, palms, heightAt, onPick])
+  return <><ScreenLabels labels={labels} />{flagged.map(flag => {
     const palm = palms[flag.index]
     if (!palm) return null
     return (
@@ -119,9 +170,6 @@ function FlagMarkers({ flagged, palms, heightAt, onPick }: {
             document.body.style.cursor = ''
           }}
         />
-        <Html position={[0, 17, 0]} center className="inspect-tag" zIndexRange={[1, 0]}>
-          <button type="button" onClick={() => onPick(flag)}>Risk {Math.round(flag.risk * 100)}% · Inspect</button>
-        </Html>
       </group>
     )
   })}</>
@@ -236,6 +284,14 @@ export default function InspectionLayer({ state, dispatch, flagged, palms, heigh
     if (phase === 'idle') group.scale.setScalar(1)
   })
 
+  const hotspots = useMemo(() => plan ? HOTSPOTS.map(spot => ({
+    key: spot.text,
+    at: plan.base.clone().setY(plan.base.y + spot.height),
+    text: spot.text,
+    className: 'inspect-hotspot',
+  })) : [], [plan])
+  const pick = useCallback((flag: FlaggedPalm) => dispatch({ type: 'start', palm: flag }), [dispatch])
+
   const once = (key: string, action: InspectionAction) => {
     if (sent.current.has(key)) return
     sent.current.add(key)
@@ -279,15 +335,19 @@ export default function InspectionLayer({ state, dispatch, flagged, palms, heigh
       body.rotation.set(0, Math.atan2(base.x - position.x, base.z - position.z), 0)
       camera.position.lerp(around(base, angle - .7, 21, 10), follow)
       camera.lookAt(focus)
+      // One photo per stop, taken from that stop's pose even when a slow frame has carried the drone past it.
       const holdAt = SETTLE_S + shotsTaken.current * cycle
       if (shotsTaken.current < VIEWS.length && t >= holdAt) {
         const view = VIEWS[shotsTaken.current]
-        const photo = snapshot(gl, scene, position, base.clone().setY(base.y + 3.6), [body])
+        const stop = around(base, angle0 + shotsTaken.current * Math.PI / 2, PHOTO_RADIUS, PHOTO_HEIGHT)
+        const photo = snapshot(gl, scene, stop, base.clone().setY(base.y + 3.6), [body])
         shotsTaken.current += 1
         flashOffAt.current = now + FLASH_S
         dispatch({ type: 'shot', view, snapshot: photo })
       }
-      if (t >= SETTLE_S + (VIEWS.length - 1) * cycle + HOLD_S) once('photosDone', { type: 'photosDone' })
+      if (shotsTaken.current === VIEWS.length && t >= SETTLE_S + (VIEWS.length - 1) * cycle + HOLD_S) {
+        once('photosDone', { type: 'photosDone' })
+      }
       return
     }
 
@@ -333,7 +393,7 @@ export default function InspectionLayer({ state, dispatch, flagged, palms, heigh
 
   return (
     <>
-      {phase === 'idle' && <FlagMarkers flagged={flagged} palms={palms} heightAt={heightAt} onPick={pick => dispatch({ type: 'start', palm: pick })} />}
+      {phase === 'idle' && <FlagMarkers flagged={flagged} palms={palms} heightAt={heightAt} onPick={pick} />}
       {phase !== 'idle' && (
         <group ref={drone}>
           <Suspense fallback={null}><DroneModel /></Suspense>
@@ -341,11 +401,7 @@ export default function InspectionLayer({ state, dispatch, flagged, palms, heigh
       )}
       {phase === 'building' && plan && <Scan base={plan.base} />}
       {twinUrl && twinBase && <Twin url={twinUrl} groupRef={twin} position={twinBase} onReady={() => { twinReady.current = true }} />}
-      {phase === 'touring' && plan && HOTSPOTS.map(spot => (
-        <Html key={spot.text} position={[plan.base.x, plan.base.y + spot.height, plan.base.z]} className="inspect-hotspot" zIndexRange={[1, 0]}>
-          <span>{spot.text}</span>
-        </Html>
-      ))}
+      {phase === 'touring' && <ScreenLabels labels={hotspots} />}
     </>
   )
 }
