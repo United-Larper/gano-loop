@@ -8,7 +8,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend import config, detect, store
+from backend import config, detect, labels, store
 from backend.contracts import Block, Detections, FieldCheck, NewFieldCheck, NewWorkOrder, Palm, WorkOrder
 
 logger = logging.getLogger(__name__)
@@ -169,6 +169,12 @@ def post_field_check(new: NewFieldCheck) -> FieldCheck:
         return store.apply_field_check(new)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+@app.get("/api/labels/export")
+def export_labels() -> dict:
+    """Write field checks out as YOLO labels, one file per demo tile, for retrain() (model doc §7.1)."""
+    return labels.export_labels(config.LABELS_DIR)
 
 
 # API routes go above this line: the static mount at "/" catches everything else.
