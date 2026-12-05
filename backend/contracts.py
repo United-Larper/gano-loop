@@ -76,6 +76,7 @@ class Palm(_Model):
     status: Status
     severity: Optional[Severity] = None  # set only by a field check (INV-1)
     events: list[PalmEvent] = []
+    action: Optional[str] = None  # derived on read from store.ACTIONS, never stored (INV-4)
 
 
 class WorkOrder(_Model):

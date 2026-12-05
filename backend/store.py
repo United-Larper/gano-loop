@@ -48,6 +48,16 @@ def _event(conn, palm_id: str, type_: str, detail: str) -> None:
     conn.execute("INSERT INTO palm_events VALUES (?, ?, ?, ?)", (palm_id, _now(), type_, detail))
 
 
+_FIELD_CHECK = "Send for a field check. No treatment until the field result is in"
+ACTIONS = {  # the only treatments GanoLoop names (INV-4, research D2); a missing key means no action
+    ("suspected", None): _FIELD_CHECK, ("at_risk", None): _FIELD_CHECK,
+    ("confirmed", "mild"): "Hexaconazole trunk injection",
+    ("confirmed", "moderate"): "Hexaconazole trunk injection",
+    ("confirmed", "severe"): "Mark for sanitation at replanting",
+    ("cleared", None): "Clear and keep in the next survey",
+}
+
+
 def _apply_neighbour_rule(conn, block_id: str) -> None:
     """AD-10: healthy <-> at_risk by distance to a suspected or confirmed palm. Field truth is never touched."""
     gsd_m = conn.execute("SELECT gsd_m FROM blocks WHERE block_id = ?", (block_id,)).fetchone()["gsd_m"]
@@ -138,7 +148,8 @@ def list_palms(block_id: str) -> list[Palm] | None:
             Palm(id=r["id"], block_id=r["block_id"], cx=r["cx"], cy=r["cy"], bbox=json.loads(r["bbox"]),
                  tile_id=r["tile_id"], tile_xy=json.loads(r["tile_xy"]), ai_class=r["ai_class"],
                  ai_conf=r["ai_conf"], model_version=r["model_version"], status=r["status"],
-                 severity=r["severity"], events=events.get(r["id"], []))
+                 severity=r["severity"], events=events.get(r["id"], []),
+                 action=ACTIONS.get((r["status"], r["severity"])))
             for r in rows
         ]
     finally:

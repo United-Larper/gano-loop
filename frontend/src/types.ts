@@ -64,6 +64,7 @@ export interface Palm {
   status: Status
   severity: Severity | null
   events: PalmEvent[]
+  action: string | null // derived on read from the store's treatment table (INV-4)
 }
 
 export interface WorkOrder {

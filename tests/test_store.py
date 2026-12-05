@@ -134,3 +134,43 @@ def test_work_order_rejected_writes_nothing(palm_ids, block_id, code):
     r = _send(c, palm_ids, block_id=block_id)
     assert r.status_code == code
     assert c.get("/api/work-orders/WO-001").status_code == 404
+
+
+def _set(palm_id, status, severity=None):
+    with store.connect() as conn:  # stands in for G-11's apply_field_check
+        conn.execute("UPDATE palms SET status = ?, severity = ? WHERE id = ?", (status, severity, palm_id))
+
+
+def test_actions_from_survey():
+    store.import_survey(_fixture())
+    for p in store.list_palms("A01"):
+        if p.status == "healthy":
+            assert p.action is None
+        else:
+            assert p.action == "Send for a field check. No treatment until the field result is in"
+
+
+@pytest.mark.parametrize("status,severity,action", [
+    ("confirmed", "mild", "Hexaconazole trunk injection"),
+    ("confirmed", "moderate", "Hexaconazole trunk injection"),
+    ("confirmed", "severe", "Mark for sanitation at replanting"),
+    ("cleared", None, "Clear and keep in the next survey"),
+    ("confirmed", None, None),  # a store bug G-11 never writes: no action, and no crash for the map
+])
+def test_actions_after_field_result(status, severity, action):
+    store.import_survey(_fixture())
+    _set("A01-P0009", status, severity)
+    r = TestClient(app).get("/api/blocks/A01/palms")
+    assert r.status_code == 200
+    assert next(p for p in r.json() if p["id"] == "A01-P0009")["action"] == action
+
+
+def test_healthy_palm_on_a_work_order_keeps_its_order_and_no_action():
+    # the screen keeps it in stage 2 for the manager to decide: it needs the work_order event and no action
+    store.import_survey(_fixture())
+    c = TestClient(app)
+    _send(c, ["A01-P0008"])
+    _set("A01-P0008", "healthy")
+    p8 = next(p for p in c.get("/api/blocks/A01/palms").json() if p["id"] == "A01-P0008")
+    assert p8["action"] is None
+    assert p8["events"][-1]["detail"] == "WO-001 -> Gang A (Mandor Ali)"
