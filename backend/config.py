@@ -23,7 +23,11 @@ COST_RATIO = 10  # one missed infected palm = this many wasted field visits. Pla
 CROWN_SCORE_FLOOR = 0.01  # "cost" predicts down to this, so a crown called healthy still shows its ganoderma score
 GSD_M = 0.0408  # the dataset's ground sample distance; every block this weekend is the demo block
 NEIGHBOUR_RADIUS_M = 9.0  # about one palm spacing; confirm against measured crown spacing
-ACTIVE_MODEL = "v0"  # start-of-demo model; the app switches it after a retrain
+ACTIVE_MODEL = "v0"  # start-of-demo model; a retrain switches it at runtime via ACTIVE_MODEL_FILE
+ACTIVE_MODEL_FILE = DATA_DIR / "active_model"  # the runtime active model, kept across restarts; seed deletes it
+RETRAIN_LIVE = True  # False: the retrain button activates PRERUN_VERSION at once (cut-order item 2)
+PRERUN_VERSION = "v1"  # shipped pre-run result: the fallback when a live retrain fails, stalls or is cut
+RETRAIN_TIMEOUT_S = 360  # a normal live run takes ~229 s on the demo laptop; past this, show the pre-run
 TILE_PX = 640  # dataset tiles are 640 x 640 px
 RETRAIN_REPEAT = 3  # each field-check tile is listed 3x, to weigh against the 1128 train tiles (model doc §7.3)
 # One field-check fine-tune (model doc §7.3), with v0's imgsz, batch, flips and seed. optimizer must be explicit

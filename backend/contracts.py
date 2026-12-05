@@ -130,6 +130,23 @@ class ModelVersion(_Model):
     created_at: AwareDatetime  # ISO-8601 with an offset; write UTC
 
 
+RetrainState = Literal["idle", "running", "done", "fallback"]
+
+
+class RetrainJob(_Model):
+    """The one retrain the app tracks. `fallback` means the pre-run version was activated instead."""
+    state: RetrainState = "idle"
+    version: Optional[str] = None  # the version this run activated
+    detail: Optional[str] = None
+    started_at: Optional[AwareDatetime] = None
+
+
+class Models(_Model):
+    active: str
+    versions: list[ModelVersion]  # only versions with a metrics.json (AD-7)
+    job: RetrainJob
+
+
 TwinState = Literal["generating", "ready", "fallback"]
 TwinSource = Literal["live", "cached", "bundled"]
 

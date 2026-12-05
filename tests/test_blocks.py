@@ -23,6 +23,7 @@ def tmp_state(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "test.db")
     monkeypatch.setattr(config, "BLOCKS_DIR", tmp_path / "blocks")
     monkeypatch.setattr(config, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(config, "ACTIVE_MODEL_FILE", tmp_path / "active_model")  # a demo leaves the real one behind
 
 
 def _dets(block_id="A01", model_version=None):

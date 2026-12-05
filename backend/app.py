@@ -8,8 +8,9 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend import config, detect, labels, store, twins
-from backend.contracts import Block, Detections, FieldCheck, NewFieldCheck, NewTwinJob, NewWorkOrder, Palm, TwinJob, WorkOrder
+from backend import config, detect, labels, models, store, twins
+from backend.contracts import (Block, Detections, FieldCheck, Models, NewFieldCheck, NewTwinJob, NewWorkOrder, Palm,
+                               RetrainJob, TwinJob, WorkOrder)
 
 logger = logging.getLogger(__name__)
 
@@ -60,8 +61,9 @@ def post_block(block_id: str = Form(...), image: UploadFile = File(...)) -> dict
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
 
+    model = models.active()
     try:
-        dets, source = detect.detect(path, config.ACTIVE_MODEL), "live"
+        dets, source = detect.detect(path, model), "live"
     except Exception:
         # INV-3: the fallback must never be silent -- a demo running on cache
         # while the model is broken has to be visible in the server log
@@ -69,12 +71,12 @@ def post_block(block_id: str = Form(...), image: UploadFile = File(...)) -> dict
         if cached is None:
             logger.exception("detection failed on %s and no cache applies", path)
             raise HTTPException(503, "detection failed and no detections are cached for this image")
-        if cached.block_id != block_id or cached.model_version != config.ACTIVE_MODEL:
+        if cached.block_id != block_id or cached.model_version != model:
             logger.exception("detection failed on %s; cache mismatch (block %s, model %s)",
                              path, cached.block_id, cached.model_version)
             raise HTTPException(503, f"detection failed and the cached detections are for block "
                                      f"{cached.block_id} / model {cached.model_version}, not "
-                                     f"{block_id} / {config.ACTIVE_MODEL}")
+                                     f"{block_id} / {model}")
         logger.exception("detection failed on %s: serving the cached survey", path)
         dets, source = cached, "cache"
     try:
@@ -175,6 +177,21 @@ def post_field_check(new: NewFieldCheck) -> FieldCheck:
 def export_labels() -> dict:
     """Write field checks out as YOLO labels, one file per demo tile, for retrain() (model doc §7.1)."""
     return labels.export_labels(config.LABELS_DIR)
+
+
+@app.post("/api/retrain", status_code=202)
+def post_retrain() -> RetrainJob:
+    """Retrain the active model on the field checks in the background (spine AD-7); poll GET /api/models."""
+    try:
+        return models.start_retrain()
+    except (RuntimeError, ValueError) as e:
+        raise HTTPException(409, str(e))
+
+
+@app.get("/api/models")
+def get_models() -> Models:
+    """The active version, every scored version with its eval metrics, and the retrain job."""
+    return models.view()
 
 
 @app.post("/api/twins", status_code=202)
