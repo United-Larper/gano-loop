@@ -34,7 +34,7 @@ export default function TwinPanel({ job, elapsedS, onWorkOrder, onClose }: TwinP
       )}
       {job.state === 'fallback' && (
         <div className="inspection-twin-status">
-          <p>Showing the last model that worked</p>
+          <p>{job.source === 'bundled' ? 'Showing a sample palm model' : 'Showing the last model that worked'}</p>
           {job.detail && <p className="inspection-twin-detail">{job.detail}</p>}
         </div>
       )}
