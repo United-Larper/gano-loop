@@ -109,6 +109,20 @@ export interface ModelVersion {
   created_at: Iso8601
 }
 
+export type RetrainState = 'idle' | 'running' | 'done' | 'fallback'
+export interface RetrainJob {
+  state: RetrainState
+  version: string | null
+  detail: string | null
+  started_at: Iso8601 | null
+}
+
+export interface Models {
+  active: string
+  versions: ModelVersion[]
+  job: RetrainJob
+}
+
 export type TwinState = 'generating' | 'ready' | 'fallback'
 export type TwinSource = 'live' | 'cached' | 'bundled'
 export interface NewTwinJob { palm_id: string }

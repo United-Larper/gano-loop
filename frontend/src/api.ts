@@ -1,5 +1,5 @@
 // Fetch wrappers for /api. A failed call throws an Error carrying the server's `detail`.
-import type { FieldCheck, NewFieldCheck, NewWorkOrder, Palm, WorkOrder } from './types'
+import type { FieldCheck, Models, NewFieldCheck, NewWorkOrder, Palm, RetrainJob, WorkOrder } from './types'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(`/api${path}`, init)
@@ -21,3 +21,6 @@ export const createFieldCheck = (fc: NewFieldCheck) => post<FieldCheck>('/field-
 
 export const createTwin = (palmId: string) => post<import('./types').TwinJob>('/twins', { palm_id: palmId })
 export const getTwin = (id: string) => request<import('./types').TwinJob>(`/twins/${encodeURIComponent(id)}`)
+
+export const getModels = () => request<Models>('/models')
+export const startRetrain = () => post<RetrainJob>('/retrain', {})

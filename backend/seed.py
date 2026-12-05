@@ -9,12 +9,12 @@ model's weights, the demo block image, and that the block still is the image
 the committed tile layout was stitched from. Leaves data/cache/ alone -- it
 is the AD-2 fallback, not demo state.
 
-ACTIVE_MODEL is v0, set in backend/config.py. When G-20 adds a runtime model
-swap, this reset must also set the active model back to v0.
+Also sets the active model back to config.ACTIVE_MODEL (v0): a retrain
+switches it at runtime through config.ACTIVE_MODEL_FILE, which is deleted here.
 """
 import json
 
-from backend import config, detect
+from backend import config, detect, models
 
 
 def main() -> None:
@@ -31,10 +31,12 @@ def main() -> None:
     if not removed:
         print(f"no {config.DB_PATH} to delete (already fresh)")
 
-    weights = config.MODELS_DIR / config.ACTIVE_MODEL / "weights.pt"
+    config.ACTIVE_MODEL_FILE.unlink(missing_ok=True)
+    active = models.active()
+    weights = config.MODELS_DIR / active / "weights.pt"
     if not weights.exists():
-        raise SystemExit(f"missing {weights}: the active model {config.ACTIVE_MODEL} cannot run")
-    print(f"active model: {config.ACTIVE_MODEL} ({weights})")
+        raise SystemExit(f"missing {weights}: the active model {active} cannot run")
+    print(f"active model: {active} ({weights})")
 
     block = config.BLOCKS_DIR / "A01.jpg"
     layout_file = config.BLOCKS_DIR / "A01.tiles.json"
